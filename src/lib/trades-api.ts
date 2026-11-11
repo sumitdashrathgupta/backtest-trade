@@ -1,0 +1,165 @@
+import { queryOptions } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
+import type { Side, Symbol, Timeframe, TradeMode } from "./instruments";
+import type { CloseReason } from "./trading";
+
+export type TradeRow = Database["public"]["Tables"]["trades"]["Row"];
+export type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
+
+async function requireUserId(): Promise<string> {
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) throw new Error("Please sign in again");
+  return data.user.id;
+}
+
+export const profileQuery = () =>
+  queryOptions({
+    queryKey: ["profile"],
+    queryFn: async () => {
+      const id = await requireUserId();
+      const { data, error } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
+      if (error) throw error;
+      if (data) return data;
+      // Fallback for accounts created before profiles existed.
+      const { data: created, error: insErr } = await supabase
+        .from("profiles")
+        .insert({ id, display_name: "Trader" })
+        .select("*")
+        .single();
+      if (insErr) throw insErr;
+      return created;
+    },
+  });
+
+export async function updateProfile(patch: { display_name?: string; starting_balance?: number }) {
+  const id = await requireUserId();
+  const { error } = await supabase
+    .from("profiles")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export const demoRealizedQuery = () =>
+  queryOptions({
+    queryKey: ["demo-realized"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("demo_realized_pnl");
+      if (error) throw error;
+      return Number(data ?? 0);
+    },
+  });
+
+export const openDemoTradesQuery = () =>
+  queryOptions({
+    queryKey: ["trades", "open-demo"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("trades")
+        .select("*")
+        .eq("mode", "demo")
+        .eq("status", "open")
+        .order("entry_time", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
+export const recentClosedQuery = (mode: TradeMode, limit = 15) =>
+  queryOptions({
+    queryKey: ["trades", "recent", mode, limit],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("trades")
+        .select("*")
+        .eq("mode", mode)
+        .eq("status", "closed")
+        .order("closed_at", { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return data;
+    },
+  });
+
+export const monthTradesQuery = (startIso: string, endIso: string) =>
+  queryOptions({
+    queryKey: ["trades", "month", startIso],
+    queryFn: async () => {
+      const all: TradeRow[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("trades")
+          .select("*")
+          .eq("status", "closed")
+          .gte("closed_at", startIso)
+          .lt("closed_at", endIso)
+          .order("closed_at", { ascending: false })
+          .range(from, from + 999);
+        if (error) throw error;
+        all.push(...data);
+        if (data.length < 1000) break;
+      }
+      return all;
+    },
+  });
+
+export interface NewTrade {
+  mode: TradeMode;
+  symbol: Symbol;
+  timeframe: Timeframe;
+  side: Side;
+  lots: number;
+  entry_price: number;
+  stop_loss: number | null;
+  take_profit: number | null;
+  entry_time: string;
+  session_id?: string | null;
+}
+
+export async function openTrade(t: NewTrade): Promise<TradeRow> {
+  const user_id = await requireUserId();
+  const { data, error } = await supabase
+    .from("trades")
+    .insert({ ...t, user_id, status: "open" })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function closeTrade(
+  id: string,
+  close: { exit_price: number; exit_time: string; pnl: number; close_reason: CloseReason },
+) {
+  const { error } = await supabase
+    .from("trades")
+    .update({ ...close, status: "closed", closed_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("status", "open");
+  if (error) throw error;
+}
+
+/** Backtest trades are stored once they finish. */
+export async function saveClosedTrade(
+  t: NewTrade & { exit_price: number; exit_time: string; pnl: number; close_reason: CloseReason },
+) {
+  const user_id = await requireUserId();
+  const { error } = await supabase
+    .from("trades")
+    .insert({ ...t, user_id, status: "closed", closed_at: new Date().toISOString() });
+  if (error) throw error;
+}
+
+export async function updateTradeNotes(id: string, notes: string) {
+  const { error } = await supabase.from("trades").update({ notes }).eq("id", id);
+  if (error) throw error;
+}
+
+export async function updateTradeLevels(
+  id: string,
+  levels: { stop_loss: number | null; take_profit: number | null },
+) {
+  const { error } = await supabase.from("trades").update(levels).eq("id", id).eq("status", "open");
+  if (error) throw error;
+}
