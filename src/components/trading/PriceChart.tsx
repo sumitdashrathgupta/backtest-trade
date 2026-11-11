@@ -43,8 +43,8 @@ export function PriceChart({ candles, viewKey, lines = [], markers, digits = 2 }
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const lineStyleRef = useRef<{ dashed: number; solid: number }>({ dashed: 2, solid: 0 });
-  const colorsRef = useRef<Record<string, string>>({});
-  const prevRef = useRef<{ key: string; len: number; first?: number } | null>(null);
+  const colorsRef = useRef({ buy: "#3c9", sell: "#e55", primary: "#db3" });
+  const prevRef = useRef<{ key: string; len: number; first: number | undefined } | null>(null);
   const latest = useRef({ candles, lines, markers, viewKey });
   latest.current = { candles, lines, markers, viewKey };
   const readyRef = useRef(false);
@@ -63,10 +63,11 @@ export function PriceChart({ candles, viewKey, lines = [], markers, digits = 2 }
       prev &&
       prev.key === viewKey &&
       candles.length > 0 &&
-      prev.first === candles[0].time &&
+      prev.first === candles[0]?.time &&
       (candles.length === prev.len || candles.length === prev.len + 1)
     ) {
-      series.update(data[data.length - 1]);
+      const lastBar = data[data.length - 1];
+      if (lastBar) series.update(lastBar);
     } else {
       series.setData(data);
       if (!prev || prev.key !== viewKey) {
@@ -98,7 +99,7 @@ export function PriceChart({ candles, viewKey, lines = [], markers, digits = 2 }
           position: m.kind === "sell" ? "aboveBar" : m.kind === "buy" ? "belowBar" : "inBar",
           shape: m.kind === "buy" ? "arrowUp" : m.kind === "sell" ? "arrowDown" : "circle",
           color: m.kind === "buy" ? c.buy : m.kind === "sell" ? c.sell : c.primary,
-          text: m.text,
+          ...(m.text ? { text: m.text } : {}),
         })),
       );
     }

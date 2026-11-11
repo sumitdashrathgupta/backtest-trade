@@ -83,6 +83,7 @@ function Terminal() {
       setCandles((prev) => {
         if (prev.length === 0) return prev;
         const last = prev[prev.length - 1];
+        if (!last) return prev;
         if (c.time === last.time) return [...prev.slice(0, -1), c];
         if (c.time > last.time) return [...prev, c];
         return prev;
@@ -140,7 +141,7 @@ function Terminal() {
     for (const p of positions) {
       const px = prices[p.symbol];
       if (px == null) continue;
-      const hit = checkExit(p, { high: px, low: px });
+      const hit = checkExit({ side: p.side, stopLoss: p.stop_loss, takeProfit: p.take_profit }, { high: px, low: px });
       if (hit) void doClose(p, hit.price, hit.reason);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

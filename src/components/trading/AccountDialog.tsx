@@ -23,8 +23,8 @@ export function AccountDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   const save = async () => {
     const bal = Number(balance);
-    if (!name.trim()) return toast.error("Please enter a name");
-    if (!Number.isFinite(bal) || bal <= 0) return toast.error("Starting balance must be above 0");
+    if (!name.trim()) { toast.error("Please enter a name"); return; }
+    if (!Number.isFinite(bal) || bal <= 0) { toast.error("Starting balance must be above 0"); return; }
     setSaving(true);
     try {
       await updateProfile({ display_name: name.trim().slice(0, 60), starting_balance: bal });

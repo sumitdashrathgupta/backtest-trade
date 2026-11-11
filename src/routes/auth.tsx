@@ -17,7 +17,7 @@ const safePath = (p: unknown) =>
 export const Route = createFileRoute("/auth")({
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({
-    redirect: typeof s.redirect === "string" ? s.redirect : undefined,
+    redirect: typeof s["redirect"] === "string" ? s["redirect"] : undefined,
   }),
   beforeLoad: async ({ search }) => {
     const { data } = await supabase.auth.getUser();
@@ -55,14 +55,14 @@ function AuthPage() {
     setBusy(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
-    if (error) return toast.error(error.message);
+    if (error) { toast.error(error.message); return; }
     after();
   };
 
   const signUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return toast.error("Please enter your name");
-    if (password.length < 8) return toast.error("Password must be at least 8 characters");
+    if (!name.trim()) { toast.error("Please enter your name"); return; }
+    if (password.length < 8) { toast.error("Password must be at least 8 characters"); return; }
     setBusy(true);
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -73,24 +73,24 @@ function AuthPage() {
       },
     });
     setBusy(false);
-    if (error) return toast.error(error.message);
-    if (data.session) return after();
+    if (error) { toast.error(error.message); return; }
+    if (data.session) { after(); return; }
     setSentConfirm(true);
   };
 
   const forgot = async () => {
-    if (!email) return toast.error("Enter your email first");
+    if (!email) { toast.error("Enter your email first"); return; }
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
-    if (error) return toast.error(error.message);
+    if (error) { toast.error(error.message); return; }
     toast.success("Check your email for a reset link");
   };
 
   const social = async (provider: "google" | "lovable") => {
     sessionStorage.setItem("post-auth-redirect", safePath(redirectTo));
     const result = await lovable.auth.signInWithOAuth(provider, { redirect_uri: window.location.origin });
-    if (result.error) return toast.error(result.error.message ?? "Sign-in failed");
+    if (result.error) { toast.error(result.error.message ?? "Sign-in failed"); return; }
     if (result.redirected) return;
     after();
   };
