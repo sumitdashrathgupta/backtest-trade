@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   symbol: Symbol;
-  onSymbol?: (s: Symbol) => void;
+  onSymbol?: ((s: Symbol) => void) | undefined;
   timeframe: Timeframe;
-  onTimeframe?: (t: Timeframe) => void;
+  onTimeframe?: ((t: Timeframe) => void) | undefined;
   tickers?: Partial<Record<Symbol, Ticker>>;
-  right?: React.ReactNode;
+  right?: React.ReactNode | undefined;
 }
 
 export function SymbolBar({ symbol, onSymbol, timeframe, onTimeframe, tickers, right }: Props) {

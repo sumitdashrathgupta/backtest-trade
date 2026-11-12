@@ -126,3 +126,31 @@ export function dailyPnl(trades: ClosedTradeLike[]): Record<string, { pnl: numbe
 export function monthRange(year: number, month: number): { start: Date; end: Date } {
   return { start: new Date(year, month, 1), end: new Date(year, month + 1, 1) };
 }
+
+export interface SimPosition extends PositionLevels {
+  id: string;
+  symbol: Symbol;
+  lots: number;
+  entryPrice: number;
+}
+
+/**
+ * Backtest step: runs one new candle against every open position.
+ * Positions whose stop loss or take profit was touched are closed at that level.
+ */
+export function resolveBar<P extends SimPosition>(
+  positions: P[],
+  bar: { high: number; low: number },
+): { open: P[]; closed: { position: P; price: number; reason: CloseReason; pnl: number }[] } {
+  const open: P[] = [];
+  const closed: { position: P; price: number; reason: CloseReason; pnl: number }[] = [];
+  for (const p of positions) {
+    const hit = checkExit(p, bar);
+    if (hit) {
+      closed.push({ position: p, price: hit.price, reason: hit.reason, pnl: calcPnl(p.symbol, p.side, p.entryPrice, hit.price, p.lots) });
+    } else {
+      open.push(p);
+    }
+  }
+  return { open, closed };
+}
