@@ -52,11 +52,13 @@ export type Database = {
           mode: string
           notes: string
           pnl: number | null
+          screenshots: string[]
           session_id: string | null
           side: string
           status: string
           stop_loss: number | null
           symbol: string
+          tags: string[]
           take_profit: number | null
           timeframe: string
           user_id: string
@@ -74,11 +76,13 @@ export type Database = {
           mode: string
           notes?: string
           pnl?: number | null
+          screenshots?: string[]
           session_id?: string | null
           side: string
           status?: string
           stop_loss?: number | null
           symbol: string
+          tags?: string[]
           take_profit?: number | null
           timeframe?: string
           user_id?: string
@@ -96,11 +100,13 @@ export type Database = {
           mode?: string
           notes?: string
           pnl?: number | null
+          screenshots?: string[]
           session_id?: string | null
           side?: string
           status?: string
           stop_loss?: number | null
           symbol?: string
+          tags?: string[]
           take_profit?: number | null
           timeframe?: string
           user_id?: string
