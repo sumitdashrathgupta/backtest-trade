@@ -115,6 +115,10 @@ export interface NewTrade {
   take_profit: number | null;
   entry_time: string;
   session_id?: string | null;
+  tags?: string[];
+  screenshots?: string[];
+  /** Lets backtests name the trade up front so screenshots can be uploaded before it is saved. */
+  id?: string;
 }
 
 export async function openTrade(t: NewTrade): Promise<TradeRow> {
@@ -162,4 +166,48 @@ export async function updateTradeLevels(
 ) {
   const { error } = await supabase.from("trades").update(levels).eq("id", id).eq("status", "open");
   if (error) throw error;
+}
+
+export async function updateTradeTags(id: string, tags: string[]) {
+  const { error } = await supabase.from("trades").update({ tags }).eq("id", id);
+  if (error) throw error;
+}
+
+const SHOTS = "trade-screenshots";
+
+/** Uploads a chart image for a trade and returns its storage path. */
+export async function uploadTradeScreenshot(tradeId: string, label: string, file: Blob): Promise<string> {
+  const uid = await requireUserId();
+  const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const path = `${uid}/${tradeId}-${label}-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from(SHOTS).upload(path, file, { contentType: file.type || "image/jpeg" });
+  if (error) throw error;
+  return path;
+}
+
+export async function addTradeScreenshots(id: string, paths: string[]) {
+  if (paths.length === 0) return;
+  const { data, error } = await supabase.from("trades").select("screenshots").eq("id", id).single();
+  if (error) throw error;
+  const { error: upErr } = await supabase
+    .from("trades")
+    .update({ screenshots: [...(data.screenshots ?? []), ...paths] })
+    .eq("id", id);
+  if (upErr) throw upErr;
+}
+
+export async function removeTradeScreenshot(id: string, path: string, remaining: string[]) {
+  const { error } = await supabase.from("trades").update({ screenshots: remaining }).eq("id", id);
+  if (error) throw error;
+  await supabase.storage.from(SHOTS).remove([path]);
+}
+
+/** Temporary links (1 hour) for private screenshot files. */
+export async function screenshotUrls(paths: string[]): Promise<Record<string, string>> {
+  if (paths.length === 0) return {};
+  const { data, error } = await supabase.storage.from(SHOTS).createSignedUrls(paths, 3600);
+  if (error) throw error;
+  const out: Record<string, string> = {};
+  for (const d of data) if (d.path && d.signedUrl) out[d.path] = d.signedUrl;
+  return out;
 }

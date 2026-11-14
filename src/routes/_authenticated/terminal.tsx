@@ -4,7 +4,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Radio } from "lucide-react";
 import { PriceChart, type ChartLine } from "@/components/trading/PriceChart";
-import { OrderPanel, type OrderRequest } from "@/components/trading/OrderPanel";
+import { OrderPanel, useOrderTicket, type OrderRequest } from "@/components/trading/OrderPanel";
 import { ClosedTable, PositionsTable, type ClosedView, type PositionView } from "@/components/trading/PositionsTable";
 import { StatTile, toneOf } from "@/components/trading/StatTile";
 import { SymbolBar } from "@/components/trading/SymbolBar";
@@ -12,14 +12,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLivePrices } from "@/hooks/use-live-prices";
 import { INSTRUMENTS, formatMoney, type Symbol, type Timeframe } from "@/lib/instruments";
 import { fetchCandles, subscribeCandles, type Candle } from "@/lib/market";
-import { calcPnl, checkExit, type CloseReason } from "@/lib/trading";
+import { calcPnl, checkExit, levelError, type CloseReason } from "@/lib/trading";
 import {
+  addTradeScreenshots,
   closeTrade,
   demoRealizedQuery,
   openDemoTradesQuery,
   openTrade,
   profileQuery,
   recentClosedQuery,
+  updateTradeLevels,
+  uploadTradeScreenshot,
   type TradeRow,
 } from "@/lib/trades-api";
 
@@ -69,6 +72,23 @@ function Terminal() {
   const [tickers, setTickers] = useLivePrices();
   const [closing, setClosing] = useState<Set<string>>(new Set());
   const closingRef = useRef<Set<string>>(new Set());
+  const ticket = useOrderTicket(symbol);
+  const captureRef = useRef<(() => Promise<Blob | null>) | null>(null);
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
+
+  /** Saves a chart picture to the trade's journal entry. Never blocks trading. */
+  const snapshot = async (tradeId: string, label: "entry" | "exit") => {
+    try {
+      await new Promise((r) => setTimeout(r, 60));
+      const blob = await captureRef.current?.();
+      if (!blob) return;
+      const path = await uploadTradeScreenshot(tradeId, label, blob);
+      await addTradeScreenshots(tradeId, [path]);
+    } catch (e) {
+      console.warn("Chart screenshot not saved", e);
+    }
+  };
 
   // Chart history + live stream for the selected market.
   useEffect(() => {
@@ -124,6 +144,7 @@ function Terminal() {
     setClosing(new Set(closingRef.current));
     const pnl = calcPnl(p.symbol, p.side, p.entry_price, price, p.lots);
     try {
+      if (p.symbol === symbolRef.current) void snapshot(p.id, "exit");
       await closeTrade(p.id, { exit_price: price, exit_time: new Date().toISOString(), pnl, close_reason: reason });
       await refresh();
       const label = reason === "stop_loss" ? "Stop loss hit" : reason === "take_profit" ? "Take profit hit" : "Position closed";
@@ -150,7 +171,7 @@ function Terminal() {
   const placeOrder = async (o: OrderRequest) => {
     const price = prices[symbol];
     if (price == null) throw new Error("No live price yet");
-    await openTrade({
+    const row = await openTrade({
       mode: "demo",
       symbol,
       timeframe,
@@ -160,8 +181,10 @@ function Terminal() {
       stop_loss: o.stopLoss,
       take_profit: o.takeProfit,
       entry_time: new Date().toISOString(),
+      tags: o.tags,
     });
     await qc.invalidateQueries({ queryKey: ["trades", "open-demo"] });
+    void snapshot(row.id, "entry");
     toast.success(`${o.side === "buy" ? "Bought" : "Sold"} ${o.lots} ${symbol} @ ${price.toFixed(2)}`);
   };
 
@@ -171,12 +194,36 @@ function Terminal() {
         .filter((p) => p.symbol === symbol)
         .flatMap((p) => {
           const out: ChartLine[] = [{ price: p.entry_price, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` }];
-          if (p.stop_loss != null) out.push({ price: p.stop_loss, kind: "sl", title: "SL" });
-          if (p.take_profit != null) out.push({ price: p.take_profit, kind: "tp", title: "TP" });
+          if (p.stop_loss != null) out.push({ price: p.stop_loss, kind: "sl", title: "SL", positionId: p.id });
+          if (p.take_profit != null) out.push({ price: p.take_profit, kind: "tp", title: "TP", positionId: p.id });
           return out;
-        }),
-    [positions, symbol],
+        })
+        .concat(ticket.previewLines),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [positions, symbol, ticket.sl, ticket.tp],
   );
+
+  /** Dragging an SL/TP line: moves the order ticket level, or updates the open position. */
+  const onLineDrag = async (line: ChartLine, price: number) => {
+    if (line.preview) return ticket.onPreviewDrag(line, price);
+    const p = positions.find((x) => x.id === line.positionId);
+    const px = p && prices[p.symbol];
+    if (!p || px == null || (line.kind !== "sl" && line.kind !== "tp")) return;
+    const err = levelError(p.side, line.kind, price, px);
+    if (err) return void toast.error(err);
+    const levels = {
+      stop_loss: line.kind === "sl" ? price : p.stop_loss,
+      take_profit: line.kind === "tp" ? price : p.take_profit,
+    };
+    qc.setQueryData(openDemoTradesQuery().queryKey, (rows) => rows?.map((r) => (r.id === p.id ? { ...r, ...levels } : r)));
+    try {
+      await updateTradeLevels(p.id, levels);
+      toast.success(`${line.kind === "sl" ? "Stop loss" : "Take profit"} moved to ${price.toFixed(INSTRUMENTS[p.symbol].digits)}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not move level");
+    }
+    await qc.invalidateQueries({ queryKey: ["trades", "open-demo"] });
+  };
 
   const recent: ClosedView[] = recentRows.map((t) => ({
     ...toPosition(t),
@@ -202,27 +249,37 @@ function Terminal() {
       />
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_320px]">
         <div className="relative min-h-[360px]">
-          <PriceChart candles={candles} viewKey={`${symbol}-${timeframe}`} lines={lines} digits={INSTRUMENTS[symbol].digits} />
+          <PriceChart
+            candles={candles}
+            viewKey={`${symbol}-${timeframe}`}
+            lines={lines}
+            digits={INSTRUMENTS[symbol].digits}
+            drawingsKey={`demo:${symbol}`}
+            pick={ticket.pick}
+            onPick={ticket.onPick}
+            onLineDrag={onLineDrag}
+            captureRef={captureRef}
+          />
           {candles.length === 0 && (
             <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
               {chartError ?? "Loading chart…"}
             </div>
           )}
           {symbol === "XAUUSD" && (
-            <div className="pointer-events-none absolute left-3 top-2 text-[11px] text-muted-foreground">
+            <div className="pointer-events-none absolute bottom-8 left-3 text-[11px] text-muted-foreground">
               Gold priced from the PAXG live feed (tracks spot gold, trades 24/7)
             </div>
           )}
         </div>
-        <aside className="space-y-4 border-l bg-panel p-4">
+        <aside className="space-y-4 overflow-y-auto border-l bg-panel p-4">
           <div className="grid grid-cols-2 gap-2">
             <StatTile label="Balance" value={formatMoney(balance)} />
             <StatTile label="Equity" value={formatMoney(equity)} />
             <StatTile label="Floating P&L" value={formatMoney(floating, true)} tone={toneOf(floating)} className="col-span-2" />
           </div>
-          <OrderPanel symbol={symbol} price={prices[symbol]} onSubmit={placeOrder} />
+          <OrderPanel symbol={symbol} price={prices[symbol]} balance={balance} ticket={ticket} onSubmit={placeOrder} />
           <p className="text-xs text-muted-foreground">
-            Stop loss and take profit are watched while this page is open.
+            Drag SL / TP lines on the chart to move them. Stop loss and take profit are watched while this page is open.
           </p>
         </aside>
       </div>

@@ -15,7 +15,7 @@ export interface ChartLine {
   price: number;
   kind: "buy" | "sell" | "sl" | "tp";
   title: string;
-  /** Open position this level belongs to. SL/TP lines with an id can be dragged. */
+  /** Open position this level belongs to. SL/TP lines with an id (or preview lines) can be dragged. */
   positionId?: string;
   /** Not-yet-placed order level (drawn dotted). */
   preview?: boolean;
@@ -369,7 +369,7 @@ export function PriceChart({
           }
         };
         for (const { line, pl } of posLinesRef.current) {
-          if (line.positionId && (line.kind === "sl" || line.kind === "tp")) consider({ type: "line", line, pl, price: line.price });
+          if ((line.positionId || line.preview) && (line.kind === "sl" || line.kind === "tp")) consider({ type: "line", line, pl, price: line.price });
         }
         for (const h of hLinesRef.current) {
           const d = latest.current.drawings.find((x) => x.id === h.id);

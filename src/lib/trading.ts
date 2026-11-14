@@ -154,3 +154,55 @@ export function resolveBar<P extends SimPosition>(
   }
   return { open, closed };
 }
+
+export interface RiskInput {
+  balance: number;
+  riskPct: number;
+  entry: number;
+  stopLoss: number;
+  contractSize: number;
+  minLots: number;
+  lotStep: number;
+}
+
+/**
+ * Lot size so that hitting the stop loss loses `riskPct` % of the balance.
+ * Rounded down to the lot step; 0 when even the minimum size would risk too much.
+ */
+export function lotsForRisk(r: RiskInput): { lots: number; riskUsd: number } {
+  const riskUsd = round2((r.balance * r.riskPct) / 100);
+  const perLot = Math.abs(r.entry - r.stopLoss) * r.contractSize;
+  if (!(riskUsd > 0) || !(perLot > 0)) return { lots: 0, riskUsd };
+  const steps = Math.floor(riskUsd / perLot / r.lotStep + 1e-9);
+  const lots = Number((steps * r.lotStep).toFixed(6));
+  return { lots: lots >= r.minLots ? lots : 0, riskUsd };
+}
+
+/** Checks a stop loss / take profit moved on an open position against the current price. */
+export function levelError(side: Side, kind: "sl" | "tp", level: number, price: number): string | null {
+  if (!Number.isFinite(level) || level <= 0) return "Invalid price";
+  if (kind === "sl") {
+    if (side === "buy" && level >= price) return "Stop loss must stay below the current price";
+    if (side === "sell" && level <= price) return "Stop loss must stay above the current price";
+  } else {
+    if (side === "buy" && level <= price) return "Take profit must stay above the current price";
+    if (side === "sell" && level >= price) return "Take profit must stay below the current price";
+  }
+  return null;
+}
+
+export interface TagStat extends Summary {
+  tag: string;
+}
+
+/** P&L per setup tag. A trade with several tags counts in each; untagged trades are grouped. */
+export function tagBreakdown(trades: (ClosedTradeLike & { tags: string[] })[]): TagStat[] {
+  const groups = new Map<string, ClosedTradeLike[]>();
+  for (const t of trades) {
+    const keys = t.tags.length ? t.tags : ["Untagged"];
+    for (const k of keys) groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  return [...groups.entries()]
+    .map(([tag, list]) => ({ tag, ...summarize(list) }))
+    .sort((a, b) => b.net - a.net);
+}

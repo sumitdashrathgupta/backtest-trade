@@ -44,3 +44,47 @@ describe("monthly summary", () => {
     expect(s.profitFactor).toBe(3);
   });
 });
+
+import { levelError, lotsForRisk, tagBreakdown } from "./trading";
+
+describe("risk-based lot size", () => {
+  it("gold: 1% of $10,000 with a $10 stop = 0.1 lots", () => {
+    expect(lotsForRisk({ balance: 10000, riskPct: 1, entry: 2000, stopLoss: 1990, contractSize: 100, minLots: 0.01, lotStep: 0.01 })).toEqual({ lots: 0.1, riskUsd: 100 });
+  });
+  it("bitcoin: 2% of $10,000 with a $1,000 stop = 0.2 lots", () => {
+    expect(lotsForRisk({ balance: 10000, riskPct: 2, entry: 60000, stopLoss: 59000, contractSize: 1, minLots: 0.001, lotStep: 0.001 }).lots).toBe(0.2);
+  });
+  it("rounds down so the risk is never exceeded", () => {
+    // $100 / ($8.10 x 100) = 0.1234 lots -> 0.12
+    expect(lotsForRisk({ balance: 10000, riskPct: 1, entry: 2000, stopLoss: 1991.9, contractSize: 100, minLots: 0.01, lotStep: 0.01 }).lots).toBe(0.12);
+  });
+  it("returns 0 when even the minimum size risks too much", () => {
+    expect(lotsForRisk({ balance: 100, riskPct: 0.5, entry: 2000, stopLoss: 1900, contractSize: 100, minLots: 0.01, lotStep: 0.01 }).lots).toBe(0);
+  });
+});
+
+describe("moving SL / TP on an open position", () => {
+  it("a buy's stop loss cannot be dragged above the current price", () => {
+    expect(levelError("buy", "sl", 2005, 2000)).not.toBeNull();
+    expect(levelError("buy", "sl", 1995, 2000)).toBeNull();
+  });
+  it("a sell's take profit must stay below the current price", () => {
+    expect(levelError("sell", "tp", 2005, 2000)).not.toBeNull();
+    expect(levelError("sell", "tp", 1990, 2000)).toBeNull();
+  });
+});
+
+describe("tag breakdown", () => {
+  it("counts a trade in each of its tags and groups untagged trades", () => {
+    const out = tagBreakdown([
+      { pnl: 50, closed_at: "", tags: ["Breakout", "London"] },
+      { pnl: -20, closed_at: "", tags: ["Breakout"] },
+      { pnl: 10, closed_at: "", tags: [] },
+    ]);
+    const by = Object.fromEntries(out.map((t) => [t.tag, t]));
+    expect(by["Breakout"]?.count).toBe(2);
+    expect(by["Breakout"]?.net).toBe(30);
+    expect(by["London"]?.count).toBe(1);
+    expect(by["Untagged"]?.net).toBe(10);
+  });
+});

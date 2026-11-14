@@ -3,13 +3,25 @@ import { createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Download, NotebookPen } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ImagePlus, NotebookPen, Trash2, X } from "lucide-react";
 import { StatTile, toneOf } from "@/components/trading/StatTile";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { formatMoney, formatPrice, type Symbol } from "@/lib/instruments";
-import { dailyPnl, dayKey, monthRange, summarize } from "@/lib/trading";
-import { monthTradesQuery, updateTradeNotes, type TradeRow } from "@/lib/trades-api";
+import { dailyPnl, dayKey, monthRange, summarize, tagBreakdown } from "@/lib/trading";
+import {
+  addTradeScreenshots,
+  monthTradesQuery,
+  removeTradeScreenshot,
+  screenshotUrls,
+  updateTradeNotes,
+  updateTradeTags,
+  uploadTradeScreenshot,
+  type TradeRow,
+} from "@/lib/trades-api";
+import { PRESET_TAGS } from "@/components/trading/OrderPanel";
 import { cn } from "@/lib/utils";
 
 const currentMonth = () => {
@@ -53,6 +65,8 @@ interface Row {
   entry_time: string;
   timeframe: string;
   notes: string;
+  tags: string[];
+  screenshots: string[];
 }
 
 const toRow = (t: TradeRow): Row => ({
@@ -69,6 +83,8 @@ const toRow = (t: TradeRow): Row => ({
   entry_time: t.entry_time,
   timeframe: t.timeframe,
   notes: t.notes ?? "",
+  tags: t.tags ?? [],
+  screenshots: t.screenshots ?? [],
 });
 
 function Review() {
@@ -87,6 +103,16 @@ function Review() {
   const summary = summarize(rows);
   const daily = dailyPnl(rows);
   const journal = day ? rows.filter((r) => dayKey(new Date(r.closed_at)) === day) : rows;
+  const byTag = useMemo(() => tagBreakdown(rows), [rows]);
+
+  const shotPaths = useMemo(() => journal.flatMap((r) => r.screenshots).sort(), [journal]);
+  const { data: shotUrls = {} } = useQuery({
+    queryKey: ["shot-urls", shotPaths],
+    queryFn: () => screenshotUrls(shotPaths),
+    enabled: shotPaths.length > 0,
+    staleTime: 50 * 60_000,
+    placeholderData: keepPreviousData,
+  });
 
   const shift = (d: number) => {
     const next = new Date(ym.y, ym.m + d, 1);
@@ -120,10 +146,10 @@ function Review() {
   const byMode = (["demo", "backtest"] as const).map((m) => ({ mode: m, ...summarize(rows.filter((r) => r.mode === m)) }));
 
   const exportCsv = () => {
-    const head = ["closed_at", "mode", "symbol", "timeframe", "side", "lots", "entry", "exit", "reason", "pnl", "notes"];
+    const head = ["closed_at", "mode", "symbol", "timeframe", "side", "lots", "entry", "exit", "reason", "pnl", "tags", "notes"];
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = rows.map((r) =>
-      [r.closed_at, r.mode, r.symbol, r.timeframe, r.side, r.lots, r.entry, r.exit, REASON[r.reason] ?? r.reason, r.pnl, r.notes].map(esc).join(","),
+      [r.closed_at, r.mode, r.symbol, r.timeframe, r.side, r.lots, r.entry, r.exit, REASON[r.reason] ?? r.reason, r.pnl, r.tags.join("; "), r.notes].map(esc).join(","),
     );
     const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" });
     const a = document.createElement("a");
@@ -283,6 +309,37 @@ function Review() {
               </tbody>
             </table>
           </section>
+
+          <section className="rounded-lg border bg-card p-4">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">By setup tag</h2>
+            {byTag.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">No closed trades this month.</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="text-xs text-muted-foreground">
+                  <tr>
+                    <th className="pb-2 text-left font-medium" />
+                    <th className="pb-2 text-right font-medium">Trades</th>
+                    <th className="pb-2 text-right font-medium">Win rate</th>
+                    <th className="pb-2 text-right font-medium">Avg</th>
+                    <th className="pb-2 text-right font-medium">Net</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byTag.map((b) => (
+                    <tr key={b.tag} className="border-t">
+                      <td className={cn("py-1.5 font-medium", b.tag === "Untagged" && "text-muted-foreground")}>{b.tag}</td>
+                      <td className="num py-1.5 text-right">{b.count}</td>
+                      <td className="num py-1.5 text-right">{b.winRate.toFixed(0)}%</td>
+                      <td className="num py-1.5 text-right text-muted-foreground">{formatMoney(b.net / b.count, true)}</td>
+                      <td className={cn("num py-1.5 text-right font-semibold", b.net > 0 ? "text-buy" : b.net < 0 ? "text-sell" : "")}>{formatMoney(b.net, true)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="mt-2 text-[11px] text-muted-foreground">A trade with several tags counts under each of them.</p>
+          </section>
         </div>
       </div>
 
@@ -300,7 +357,7 @@ function Review() {
         ) : (
           <ul className="divide-y">
             {journal.map((r) => (
-              <JournalItem key={r.id} row={r} />
+              <JournalItem key={r.id} row={r} urls={shotUrls} />
             ))}
           </ul>
         )}
@@ -309,37 +366,136 @@ function Review() {
   );
 }
 
-function JournalItem({ row }: { row: Row }) {
+function JournalItem({ row, urls }: { row: Row; urls: Record<string, string> }) {
   const qc = useQueryClient();
   const [notes, setNotes] = useState(row.notes);
   const [saved, setSaved] = useState(row.notes);
+  const [tagDraft, setTagDraft] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["trades", "month"] });
 
   const save = async () => {
     if (notes === saved) return;
     try {
       await updateTradeNotes(row.id, notes);
       setSaved(notes);
-      await qc.invalidateQueries({ queryKey: ["trades", "month"] });
+      await refresh();
       toast.success("Note saved");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not save note");
     }
   };
 
+  const setTags = async (tags: string[]) => {
+    try {
+      await updateTradeTags(row.id, tags);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not update tags");
+    }
+  };
+
+  const addTag = (raw: string) => {
+    const t = raw.trim().slice(0, 30);
+    setTagDraft("");
+    if (t && !row.tags.includes(t)) void setTags([...row.tags, t]);
+  };
+
+  const upload = async (files: FileList | null) => {
+    const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (list.length === 0) return;
+    if (list.some((f) => f.size > 8 * 1024 * 1024)) return void toast.error("Images must be under 8 MB");
+    setUploading(true);
+    try {
+      const paths = await Promise.all(list.map((f) => uploadTradeScreenshot(row.id, "note", f)));
+      await addTradeScreenshots(row.id, paths);
+      await refresh();
+      toast.success(paths.length > 1 ? `${paths.length} screenshots added` : "Screenshot added");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not upload screenshot");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const remove = async (path: string) => {
+    try {
+      await removeTradeScreenshot(row.id, path, row.screenshots.filter((x) => x !== path));
+      setOpen(null);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not delete screenshot");
+    }
+  };
+
   const when = new Date(row.closed_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const label = (path: string) => (path.includes("-entry-") ? "Entry" : path.includes("-exit-") ? "Exit" : "Added");
+  const suggestions = PRESET_TAGS.filter((t) => !row.tags.includes(t));
 
   return (
     <li className="grid gap-3 px-4 py-3 md:grid-cols-[1fr_1.2fr]">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="num w-28 text-xs text-muted-foreground">{when}</span>
-        <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] uppercase tracking-wider text-muted-foreground">{row.mode}</span>
-        <span className="font-medium">{row.symbol}</span>
-        <span className={cn("font-semibold uppercase", row.side === "buy" ? "text-buy" : "text-sell")}>{row.side} {row.lots}</span>
-        <span className="num text-muted-foreground">
-          {formatPrice(row.symbol, row.entry)} → {formatPrice(row.symbol, row.exit)}
-        </span>
-        <span className="text-xs text-muted-foreground">{REASON[row.reason] ?? row.reason} · {row.timeframe}</span>
-        <span className={cn("num ml-auto font-semibold", row.pnl > 0 ? "text-buy" : row.pnl < 0 ? "text-sell" : "")}>{formatMoney(row.pnl, true)}</span>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span className="num w-28 text-xs text-muted-foreground">{when}</span>
+          <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] uppercase tracking-wider text-muted-foreground">{row.mode}</span>
+          <span className="font-medium">{row.symbol}</span>
+          <span className={cn("font-semibold uppercase", row.side === "buy" ? "text-buy" : "text-sell")}>{row.side} {row.lots}</span>
+          <span className="num text-muted-foreground">
+            {formatPrice(row.symbol, row.entry)} → {formatPrice(row.symbol, row.exit)}
+          </span>
+          <span className="text-xs text-muted-foreground">{REASON[row.reason] ?? row.reason} · {row.timeframe}</span>
+          <span className={cn("num ml-auto font-semibold", row.pnl > 0 ? "text-buy" : row.pnl < 0 ? "text-sell" : "")}>{formatMoney(row.pnl, true)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {row.tags.map((t) => (
+            <span key={t} className="inline-flex items-center gap-1 rounded-full border border-primary/60 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
+              {t}
+              <button type="button" aria-label={`Remove tag ${t}`} onClick={() => void setTags(row.tags.filter((x) => x !== t))}>
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          <Input
+            value={tagDraft}
+            onChange={(e) => setTagDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addTag(tagDraft);
+              }
+            }}
+            list={`tags-${row.id}`}
+            placeholder="+ tag"
+            aria-label="Add tag"
+            className="h-6 w-24 rounded-full px-2 text-[11px]"
+          />
+          <datalist id={`tags-${row.id}`}>
+            {suggestions.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {row.screenshots.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setOpen(p)}
+              className="group relative h-14 w-24 overflow-hidden rounded border bg-secondary transition-colors hover:border-primary"
+              aria-label={`Open ${label(p).toLowerCase()} screenshot`}
+            >
+              {urls[p] ? <img src={urls[p]} alt={`${label(p)} chart`} className="h-full w-full object-cover" loading="lazy" /> : null}
+              <span className="absolute bottom-0 left-0 rounded-tr bg-background/80 px-1 text-[10px] text-muted-foreground">{label(p)}</span>
+            </button>
+          ))}
+          <label className={cn("flex h-14 w-24 cursor-pointer flex-col items-center justify-center gap-0.5 rounded border border-dashed text-[10px] text-muted-foreground transition-colors hover:border-primary hover:text-foreground", uploading && "pointer-events-none opacity-50")}>
+            <ImagePlus className="h-4 w-4" />
+            {uploading ? "Uploading…" : "Add image"}
+            <input type="file" accept="image/*" multiple className="sr-only" onChange={(e) => void upload(e.target.files).then(() => (e.target.value = ""))} />
+          </label>
+        </div>
       </div>
       <Textarea
         value={notes}
@@ -350,6 +506,19 @@ function JournalItem({ row }: { row: Row }) {
         className="min-h-0 resize-y text-sm"
         aria-label={`Notes for ${row.symbol} ${row.side} trade`}
       />
+      <Dialog open={open != null} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent className="max-w-5xl">
+          <DialogTitle className="text-sm">
+            {open ? label(open) : ""} · {row.symbol} {row.side.toUpperCase()} {row.lots} · {formatMoney(row.pnl, true)}
+          </DialogTitle>
+          {open && urls[open] && <img src={urls[open]} alt="Trade chart" className="max-h-[75vh] w-full rounded border object-contain" />}
+          {open && (
+            <Button variant="ghost" size="sm" className="justify-self-start text-sell" onClick={() => void remove(open)}>
+              <Trash2 /> Delete screenshot
+            </Button>
+          )}
+        </DialogContent>
+      </Dialog>
     </li>
   );
 }

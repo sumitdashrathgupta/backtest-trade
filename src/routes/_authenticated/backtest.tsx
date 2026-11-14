@@ -4,7 +4,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FastForward, Pause, Play, SkipForward, Square } from "lucide-react";
 import { PriceChart, type ChartLine, type ChartMarker } from "@/components/trading/PriceChart";
-import { OrderPanel, type OrderRequest } from "@/components/trading/OrderPanel";
+import { OrderPanel, useOrderTicket, type OrderRequest } from "@/components/trading/OrderPanel";
 import { ClosedTable, PositionsTable, type ClosedView, type PositionView } from "@/components/trading/PositionsTable";
 import { StatTile, toneOf } from "@/components/trading/StatTile";
 import { SymbolBar } from "@/components/trading/SymbolBar";
@@ -14,8 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { INSTRUMENTS, formatMoney, timeframeMs, type Symbol, type Timeframe } from "@/lib/instruments";
 import { fetchCandles, type Candle } from "@/lib/market";
-import { calcPnl, dayKey, resolveBar, summarize, type CloseReason, type SimPosition } from "@/lib/trading";
-import { profileQuery, recentClosedQuery, saveClosedTrade } from "@/lib/trades-api";
+import { calcPnl, dayKey, levelError, resolveBar, summarize, type CloseReason, type SimPosition } from "@/lib/trading";
+import { profileQuery, recentClosedQuery, saveClosedTrade, uploadTradeScreenshot } from "@/lib/trades-api";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/backtest")({
@@ -49,12 +49,19 @@ const SPEEDS = [
 
 interface BtPosition extends SimPosition {
   entryTime: number; // unix seconds of the candle it opened on
+  tags: string[];
+  /** Upload of the chart picture taken at entry (storage path, or null if it failed). */
+  entryShot: Promise<string | null>;
 }
 
 interface BtClosed extends ClosedView {
   entryTime: number;
   exitTime: number;
+  tags: string[];
+  entryShot: Promise<string | null>;
 }
+
+type Shot = Promise<Blob | null> | null;
 
 interface Session {
   id: string;
@@ -90,6 +97,15 @@ function Backtest() {
   const [positions, setPositions] = useState<BtPosition[]>([]);
   const [closed, setClosed] = useState<BtClosed[]>([]);
   const [endOfData, setEndOfData] = useState(false);
+  const activeSymbol = session?.symbol ?? symbol;
+  const ticket = useOrderTicket(activeSymbol);
+  const captureRef = useRef<(() => Promise<Blob | null>) | null>(null);
+
+  /** Chart picture now, or after the next paint so a just-revealed candle is included. */
+  const capture = (afterPaint: boolean): Shot =>
+    afterPaint
+      ? new Promise((r) => setTimeout(() => void (captureRef.current?.() ?? Promise.resolve(null)).then(r, () => r(null)), 80))
+      : (captureRef.current?.().catch(() => null) ?? null);
 
   const state = useRef({ bars, cursor, positions, session, loadingMore: false });
   state.current = { ...state.current, bars, cursor, positions, session };
@@ -98,9 +114,26 @@ function Backtest() {
   const current = visible[visible.length - 1];
   const price = current?.close ?? null;
 
-  const persist = (s: Session, rows: BtClosed[]) => {
+  const persist = (s: Session, rows: BtClosed[], shot: Shot) => {
     for (const r of rows) {
-      saveClosedTrade({
+      (async () => {
+        const shots: string[] = [];
+        const entry = await r.entryShot;
+        if (entry) shots.push(entry);
+        const blob = await shot;
+        if (blob) {
+          try {
+            shots.push(await uploadTradeScreenshot(r.id, "exit", blob));
+          } catch (e) {
+            console.warn("Exit screenshot not saved", e);
+          }
+        }
+        return shots;
+      })()
+        .then((screenshots) => saveClosedTrade({
+        id: r.id,
+        tags: r.tags,
+        screenshots,
         mode: "backtest",
         symbol: s.symbol,
         timeframe: s.timeframe,
@@ -115,7 +148,7 @@ function Backtest() {
         pnl: r.pnl,
         close_reason: (r.close_reason ?? "manual") as CloseReason,
         session_id: s.id,
-      })
+      }))
         .then(() => qc.invalidateQueries({ queryKey: ["trades"] }))
         .catch((e) => toast.error(e instanceof Error ? e.message : "Could not save backtest trade"));
     }
@@ -135,6 +168,8 @@ function Backtest() {
     exit_time: toIso(exitTime),
     entryTime: p.entryTime,
     exitTime,
+    tags: p.tags,
+    entryShot: p.entryShot,
   });
 
   const step = async () => {
@@ -179,7 +214,7 @@ function Backtest() {
       state.current.positions = open;
       setPositions(open);
       setClosed((prev) => [...rows.reverse(), ...prev]);
-      persist(st.session, rows);
+      persist(st.session, rows, capture(true));
       for (const r of rows) {
         const label = r.close_reason === "stop_loss" ? "Stop loss hit" : "Take profit hit";
         toast[r.pnl >= 0 ? "success" : "error"](`${label} · ${formatMoney(r.pnl, true)}`);
@@ -236,7 +271,7 @@ function Backtest() {
     state.current.positions = rest;
     setPositions(rest);
     setClosed((prev) => [row, ...prev]);
-    persist(session, [row]);
+    persist(session, [row], capture(false));
   };
 
   const endSession = () => {
@@ -245,7 +280,7 @@ function Backtest() {
       const rows = positions.map((p) =>
         toClosed(p, current.close, current.time, "manual", calcPnl(p.symbol, p.side, p.entryPrice, current.close, p.lots)),
       );
-      persist(session, rows);
+      persist(session, rows, capture(false));
     }
     const s = summarize(
       closed.map((c) => ({ pnl: c.pnl, closed_at: c.exit_time ?? "" })),
@@ -269,8 +304,29 @@ function Backtest() {
       stopLoss: o.stopLoss,
       takeProfit: o.takeProfit,
       entryTime: current.time,
+      tags: o.tags,
+      entryShot: Promise.resolve(null),
     };
+    const id = p.id;
+    p.entryShot = (async () => {
+      const blob = await capture(true);
+      return blob ? uploadTradeScreenshot(id, "entry", blob) : null;
+    })().catch(() => null);
     setPositions((prev) => [p, ...prev]);
+  };
+
+  /** Dragging an SL/TP line: moves the order ticket level, or the open position's level. */
+  const onLineDrag = (line: ChartLine, level: number) => {
+    if (line.preview) return ticket.onPreviewDrag(line, level);
+    const p = positions.find((x) => x.id === line.positionId);
+    if (!p || price == null || (line.kind !== "sl" && line.kind !== "tp")) return;
+    const err = levelError(p.side, line.kind, level, price);
+    if (err) return void toast.error(err);
+    const next = positions.map((x) =>
+      x.id === p.id ? { ...x, ...(line.kind === "sl" ? { stopLoss: level } : { takeProfit: level }) } : x,
+    );
+    state.current.positions = next;
+    setPositions(next);
   };
 
   // Account figures for this session
@@ -283,11 +339,12 @@ function Backtest() {
     () =>
       positions.flatMap((p) => {
         const out: ChartLine[] = [{ price: p.entryPrice, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` }];
-        if (p.stopLoss != null) out.push({ price: p.stopLoss, kind: "sl", title: "SL" });
-        if (p.takeProfit != null) out.push({ price: p.takeProfit, kind: "tp", title: "TP" });
+        if (p.stopLoss != null) out.push({ price: p.stopLoss, kind: "sl", title: "SL", positionId: p.id });
+        if (p.takeProfit != null) out.push({ price: p.takeProfit, kind: "tp", title: "TP", positionId: p.id });
         return out;
-      }),
-    [positions],
+      }).concat(ticket.previewLines),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [positions, ticket.sl, ticket.tp],
   );
 
   const markers: ChartMarker[] = useMemo(
@@ -325,7 +382,6 @@ function Backtest() {
     exit_time: t.exit_time,
   }));
 
-  const activeSymbol = session?.symbol ?? symbol;
   const replayTime = current
     ? new Date(current.time * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
     : null;
@@ -380,6 +436,11 @@ function Backtest() {
               lines={lines}
               markers={markers}
               digits={INSTRUMENTS[session.symbol].digits}
+              drawingsKey={`backtest:${session.symbol}`}
+              pick={ticket.pick}
+              onPick={ticket.onPick}
+              onLineDrag={onLineDrag}
+              captureRef={captureRef}
             />
           ) : (
             <div className="grid h-full place-items-center bg-panel p-6">
@@ -415,7 +476,7 @@ function Backtest() {
             <StatTile label="Trades" value={stats.count} />
             <StatTile label="Win rate" value={stats.count ? `${stats.winRate.toFixed(0)}%` : "—"} />
           </div>
-          <OrderPanel symbol={activeSymbol} price={session ? price : null} disabled={!session} onSubmit={placeOrder} />
+          <OrderPanel symbol={activeSymbol} price={session ? price : null} balance={balance} ticket={ticket} disabled={!session} onSubmit={placeOrder} />
           <p className="text-xs text-muted-foreground">
             Orders fill at the close of the current candle. If a candle touches both stop loss and take profit, the stop loss counts first.
           </p>
