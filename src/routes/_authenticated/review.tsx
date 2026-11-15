@@ -198,7 +198,7 @@ function Review() {
         <StatTile label="Net P&L" value={formatMoney(summary.net, true)} tone={toneOf(summary.net)} className="col-span-2" />
         <StatTile label="Trades" value={summary.count} />
         <StatTile label="Win rate" value={summary.count ? `${summary.winRate.toFixed(1)}%` : "—"} />
-        <StatTile label="Profit factor" value={summary.profitFactor == null ? "—" : summary.profitFactor.toFixed(2)} />
+        <StatTile label="Profit factor" value={summary.profitFactor == null ? "—" : summary.profitFactor > 99 ? "99+" : summary.profitFactor.toFixed(2)} />
         <StatTile label="Avg win" value={formatMoney(summary.avgWin)} tone={summary.avgWin ? "up" : "neutral"} />
         <StatTile label="Avg loss" value={formatMoney(summary.avgLoss)} tone={summary.avgLoss ? "down" : "neutral"} />
         <StatTile label="Best / worst" value={<span className="text-sm">{formatMoney(summary.best, true)} / {formatMoney(summary.worst, true)}</span>} />

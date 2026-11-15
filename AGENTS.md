@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Trading math (P&L, SL/TP exits, risk sizing, summaries) lives in `src/lib/trading.ts` as pure functions with tests in `src/lib/trading.test.ts`; pages only call it, so the numbers stay consistent everywhere.
+- Prices come from Binance public REST/WebSocket feeds in `src/lib/market.ts`; gold uses the PAXGUSDT feed as a spot-gold proxy until a keyed provider is added, so any new price source should plug in there.
+- Trade screenshots are stored in the private `trade-screenshots` bucket under `<user_id>/...` paths and shown through short-lived signed URLs, because storage policies scope access by the first folder.
