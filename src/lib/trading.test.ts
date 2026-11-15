@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { calcPnl, checkExit, resolveBar, summarize, validateOrder } from "./trading";
+import { calcPnl, checkExit, resolveBar, snapToBar, splitAtClock, summarize, validateOrder } from "./trading";
+import { barEndMs } from "./instruments";
 
 describe("P&L", () => {
   it("gold: 0.1 lot bought, price up $10 = +$100 (1 lot = 100 oz)", () => {
@@ -86,5 +87,32 @@ describe("tag breakdown", () => {
     expect(by["Breakout"]?.net).toBe(30);
     expect(by["London"]?.count).toBe(1);
     expect(by["Untagged"]?.net).toBe(10);
+  });
+});
+
+describe("backtest timeframe switch", () => {
+  const h = 3600;
+  // 4H candles opening at 00:00, 04:00, 08:00 UTC on 2026-01-01
+  const day = Date.UTC(2026, 0, 1) / 1000;
+  const bars = [0, 4, 8].map((x) => ({ time: day + x * h }));
+
+  it("at 06:00 only the 00:00 4H candle is shown; the forming 04:00 candle stays hidden", () => {
+    const { shown, upcoming } = splitAtClock(bars, "4h", (day + 6 * h) * 1000);
+    expect(shown.map((b) => b.time)).toEqual([day]);
+    expect(upcoming.map((b) => b.time)).toEqual([day + 4 * h, day + 8 * h]);
+  });
+
+  it("a candle that closes exactly at the replay time is shown", () => {
+    const { shown } = splitAtClock(bars, "4h", (day + 8 * h) * 1000);
+    expect(shown.map((b) => b.time)).toEqual([day, day + 4 * h]);
+  });
+
+  it("a monthly candle opened 1 Feb closes on 1 Mar", () => {
+    expect(barEndMs("1M", Date.UTC(2026, 1, 1) / 1000)).toBe(Date.UTC(2026, 2, 1));
+  });
+
+  it("a 15m trade at 05:15 sits on the 04:00 4H candle", () => {
+    expect(snapToBar(bars.map((b) => b.time), day + 5 * h + 900)).toBe(day + 4 * h);
+    expect(snapToBar(bars.map((b) => b.time), day - 1)).toBeNull();
   });
 });

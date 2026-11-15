@@ -12,9 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { INSTRUMENTS, formatMoney, timeframeMs, type Symbol, type Timeframe } from "@/lib/instruments";
+import { INSTRUMENTS, TIMEFRAMES, barEndMs, formatMoney, type Symbol, type Timeframe } from "@/lib/instruments";
 import { fetchCandles, type Candle } from "@/lib/market";
-import { calcPnl, dayKey, levelError, resolveBar, summarize, type CloseReason, type SimPosition } from "@/lib/trading";
+import { calcPnl, dayKey, levelError, mergeCandles, partialSourceTf, resolveBar, snapToBar, splitAtClock, summarize, type CloseReason, type SimPosition } from "@/lib/trading";
 import { profileQuery, recentClosedQuery, saveClosedTrade, uploadTradeScreenshot } from "@/lib/trades-api";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +49,8 @@ const SPEEDS = [
 
 interface BtPosition extends SimPosition {
   entryTime: number; // unix seconds of the candle it opened on
+  /** Chart timeframe when the trade was placed (saved to the review). */
+  timeframe: Timeframe;
   tags: string[];
   /** Upload of the chart picture taken at entry (storage path, or null if it failed). */
   entryShot: Promise<string | null>;
@@ -57,6 +59,7 @@ interface BtPosition extends SimPosition {
 interface BtClosed extends ClosedView {
   entryTime: number;
   exitTime: number;
+  timeframe: Timeframe;
   tags: string[];
   entryShot: Promise<string | null>;
 }
@@ -66,6 +69,7 @@ type Shot = Promise<Blob | null> | null;
 interface Session {
   id: string;
   symbol: Symbol;
+  /** Current chart timeframe; can change mid-replay. */
   timeframe: Timeframe;
 }
 
@@ -97,6 +101,7 @@ function Backtest() {
   const [positions, setPositions] = useState<BtPosition[]>([]);
   const [closed, setClosed] = useState<BtClosed[]>([]);
   const [endOfData, setEndOfData] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const activeSymbol = session?.symbol ?? symbol;
   const ticket = useOrderTicket(activeSymbol);
   const captureRef = useRef<(() => Promise<Blob | null>) | null>(null);
@@ -107,7 +112,11 @@ function Backtest() {
       ? new Promise((r) => setTimeout(() => void (captureRef.current?.() ?? Promise.resolve(null)).then(r, () => r(null)), 80))
       : (captureRef.current?.().catch(() => null) ?? null);
 
-  const state = useRef({ bars, cursor, positions, session, loadingMore: false });
+  const state = useRef({ bars, cursor, positions, session });
+  /** Separate from `state` because `state` is rebuilt on every render. */
+  const loadingMore = useRef(false);
+  /** Replay time in ms: the end of the latest candle revealed. Never moves backwards, whatever the timeframe. */
+  const clockRef = useRef(0);
   state.current = { ...state.current, bars, cursor, positions, session };
 
   const visible = useMemo(() => bars.slice(0, cursor), [bars, cursor]);
@@ -136,7 +145,7 @@ function Backtest() {
         screenshots,
         mode: "backtest",
         symbol: s.symbol,
-        timeframe: s.timeframe,
+        timeframe: r.timeframe,
         side: r.side,
         lots: r.lots,
         entry_price: r.entry_price,
@@ -168,6 +177,7 @@ function Backtest() {
     exit_time: toIso(exitTime),
     entryTime: p.entryTime,
     exitTime,
+    timeframe: p.timeframe,
     tags: p.tags,
     entryShot: p.entryShot,
   });
@@ -176,14 +186,14 @@ function Backtest() {
     const st = state.current;
     if (!st.session) return;
     let all = st.bars;
+    if (loadingMore.current) return;
     if (st.cursor >= all.length) {
-      if (st.loadingMore) return;
-      st.loadingMore = true;
+      loadingMore.current = true;
       try {
         const last = all[all.length - 1];
         const more = last
           ? await fetchCandles(st.session.symbol, st.session.timeframe, {
-              startTime: last.time * 1000 + timeframeMs(st.session.timeframe),
+              startTime: last.time * 1000 + 1,
               limit: 1000,
             })
           : [];
@@ -200,12 +210,20 @@ function Backtest() {
         toast.error(e instanceof Error ? e.message : "Could not load more candles");
         return;
       } finally {
-        st.loadingMore = false;
+        loadingMore.current = false;
       }
     }
     const bar = all[st.cursor];
     if (!bar) return;
-    const nextCursor = st.cursor + 1;
+    let nextCursor = st.cursor + 1;
+    // The last shown candle was a still-forming larger candle rebuilt after a timeframe switch: replace it with the full one.
+    if (all[st.cursor - 1]?.time === bar.time) {
+      all = [...all.slice(0, st.cursor - 1), ...all.slice(st.cursor)];
+      state.current.bars = all;
+      setBars(all);
+      nextCursor = st.cursor;
+    }
+    clockRef.current = Math.max(clockRef.current, barEndMs(st.session.timeframe, bar.time));
     state.current.cursor = nextCursor;
     setCursor(nextCursor);
     const { open, closed: hits } = resolveBar(st.positions, bar);
@@ -248,6 +266,7 @@ function Backtest() {
         return;
       }
       const all = [...history, ...future];
+      clockRef.current = startMs;
       setBars(all);
       setCursor(Math.max(1, history.length));
       setPositions([]);
@@ -259,6 +278,60 @@ function Backtest() {
       toast.error(e instanceof Error ? e.message : "Could not load chart history");
     } finally {
       setLoading(false);
+    }
+  };
+
+  /**
+   * Switches the chart timeframe mid-replay without jumping ahead:
+   * the new candles stop at the current replay time, and a candle still forming is revealed on the next step.
+   */
+  const changeTimeframe = async (tf: Timeframe) => {
+    const st = state.current;
+    const s = st.session;
+    if (!s) return setTimeframe(tf);
+    if (tf === s.timeframe || loadingMore.current) return;
+    const clock = clockRef.current;
+    if (!clock) return;
+    const wasPlaying = playing;
+    setPlaying(false);
+    setSwitching(true);
+    loadingMore.current = true;
+    try {
+      const [before, after] = await Promise.all([
+        fetchCandles(s.symbol, tf, { endTime: clock - 1, limit: HISTORY_BARS + 1 }),
+        fetchCandles(s.symbol, tf, { startTime: clock, limit: 1000 }),
+      ]);
+      const { shown, upcoming } = splitAtClock(before, tf, clock);
+      const seen = new Set(upcoming.map((b) => b.time));
+      const future = [...upcoming, ...after.filter((b) => !seen.has(b.time))];
+      // A larger candle still forming right now is rebuilt from smaller candles up to the replay time.
+      const forming = upcoming.find((b) => b.time * 1000 < clock);
+      if (forming) {
+        const src = partialSourceTf(tf, forming.time * 1000, clock);
+        const parts = src ? await fetchCandles(s.symbol, src, { startTime: forming.time * 1000, endTime: clock - 1, limit: 1000 }) : [];
+        const partial = mergeCandles(parts, forming.time);
+        if (partial) shown.push(partial);
+      }
+      if (shown.length === 0) {
+        toast.error(`Not enough ${tf} history before this point`);
+        return;
+      }
+      const all = [...shown, ...future];
+      state.current.bars = all;
+      state.current.cursor = shown.length;
+      setBars(all);
+      setCursor(shown.length);
+      setTimeframe(tf);
+      const next = { ...s, timeframe: tf };
+      state.current.session = next;
+      setSession(next);
+      setEndOfData(future.length === 0);
+      if (wasPlaying && future.length > 0) setPlaying(true);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load that timeframe");
+    } finally {
+      loadingMore.current = false;
+      setSwitching(false);
     }
   };
 
@@ -287,6 +360,7 @@ function Backtest() {
     );
     toast.success(`Session ended · ${s.count + positions.length} trades saved to your review`);
     setSession(null);
+    clockRef.current = 0;
     setBars([]);
     setCursor(0);
     setPositions([]);
@@ -304,6 +378,7 @@ function Backtest() {
       stopLoss: o.stopLoss,
       takeProfit: o.takeProfit,
       entryTime: current.time,
+      timeframe: session.timeframe,
       tags: o.tags,
       entryShot: Promise.resolve(null),
     };
@@ -347,16 +422,21 @@ function Backtest() {
     [positions, ticket.sl, ticket.tp],
   );
 
-  const markers: ChartMarker[] = useMemo(
-    () => [
+  const markers: ChartMarker[] = useMemo(() => {
+    const times = visible.map((b) => b.time);
+    const raw: ChartMarker[] = [
       ...positions.map((p) => ({ time: p.entryTime, kind: p.side })),
       ...closed.flatMap((c) => [
         { time: c.entryTime, kind: c.side },
         { time: c.exitTime, kind: "exit" as const, text: formatMoney(c.pnl, true) },
       ]),
-    ],
-    [positions, closed],
-  );
+    ];
+    // Trades placed on another timeframe sit on the candle that contains them.
+    return raw.flatMap((m) => {
+      const t = snapToBar(times, m.time);
+      return t == null ? [] : [{ ...m, time: t }];
+    });
+  }, [positions, closed, visible]);
 
   const positionViews: PositionView[] = positions.map((p) => ({
     id: p.id,
@@ -392,15 +472,15 @@ function Backtest() {
         symbol={activeSymbol}
         onSymbol={session ? undefined : setSymbol}
         timeframe={session?.timeframe ?? timeframe}
-        onTimeframe={session ? undefined : setTimeframe}
+        onTimeframe={(tf) => void changeTimeframe(tf)}
         right={
           session && (
             <div className="flex items-center gap-2">
               <span className="num hidden text-xs text-muted-foreground md:inline">{replayTime}</span>
-              <Button size="sm" variant="secondary" onClick={() => setPlaying((p) => !p)} disabled={endOfData} aria-label={playing ? "Pause" : "Play"}>
+              <Button size="sm" variant="secondary" onClick={() => setPlaying((p) => !p)} disabled={endOfData || switching} aria-label={playing ? "Pause" : "Play"}>
                 {playing ? <Pause /> : <Play />} {playing ? "Pause" : "Play"}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => void step()} disabled={playing || endOfData} aria-label="Next candle">
+              <Button size="sm" variant="outline" onClick={() => void step()} disabled={playing || endOfData || switching} aria-label="Next candle">
                 <SkipForward /> Next
               </Button>
               <div className="flex items-center rounded-md border p-0.5">
@@ -432,7 +512,7 @@ function Backtest() {
           {session ? (
             <PriceChart
               candles={visible}
-              viewKey={session.id}
+              viewKey={`${session.id}:${session.timeframe}`}
               lines={lines}
               markers={markers}
               digits={INSTRUMENTS[session.symbol].digits}
@@ -448,7 +528,7 @@ function Backtest() {
                 <div>
                   <h1 className="text-xl font-semibold">Start a replay</h1>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Choose a market and timeframe above, then pick the day to start from. Candles reveal one at a time and every trade is saved to your monthly review.
+                    Choose a market and timeframe above, then pick the day to start from. Candles reveal one at a time, you can switch timeframe at any point without seeing the future, and every trade is saved to your monthly review.
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -457,7 +537,7 @@ function Backtest() {
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">Market</span>
-                  <span className="font-medium">{symbol} · {timeframe}</span>
+                  <span className="font-medium">{symbol} · {TIMEFRAMES.find((t) => t.value === timeframe)?.title}</span>
                 </div>
                 <Button variant="hero" size="lg" className="w-full" onClick={start} disabled={loading}>
                   <Play /> {loading ? "Loading candles…" : "Start replay"}

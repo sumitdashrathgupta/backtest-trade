@@ -1,4 +1,4 @@
-import { INSTRUMENTS, type Side, type Symbol } from "./instruments";
+import { INSTRUMENTS, barEndMs, timeframeMs, type Side, type Symbol, type Timeframe } from "./instruments";
 
 export type CloseReason = "manual" | "stop_loss" | "take_profit";
 
@@ -205,4 +205,63 @@ export function tagBreakdown(trades: (ClosedTradeLike & { tags: string[] })[]): 
   return [...groups.entries()]
     .map(([tag, list]) => ({ tag, ...summarize(list) }))
     .sort((a, b) => b.net - a.net);
+}
+
+/**
+ * Backtest timeframe switch: splits candles at the replay clock (ms).
+ * Only candles that had fully closed by then are shown; a candle still forming stays hidden,
+ * so its later high / low / close never leak into the replay.
+ */
+export function splitAtClock<T extends { time: number }>(bars: T[], tf: Timeframe, clockMs: number): { shown: T[]; upcoming: T[] } {
+  const shown: T[] = [];
+  const upcoming: T[] = [];
+  for (const b of bars) (barEndMs(tf, b.time) <= clockMs ? shown : upcoming).push(b);
+  return { shown, upcoming };
+}
+
+/** Moves a trade marker onto the candle that contains it (latest shown candle opening at or before it); null if not shown yet. */
+export function snapToBar(barTimes: number[], t: number): number | null {
+  let lo = 0;
+  let hi = barTimes.length - 1;
+  let found: number | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (barTimes[mid]! <= t) {
+      found = barTimes[mid]!;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+}
+
+/** Timeframes whose candles line up with the start of any larger candle (weeks don't line up with months). */
+const ALIGNED: Timeframe[] = ["1d", "4h", "1h", "30m", "15m", "5m", "3m", "1m"];
+
+/**
+ * For a larger candle still forming at the replay time, picks the smaller timeframe to rebuild it from:
+ * the largest one that divides the elapsed part exactly, so the rebuilt candle ends right at the replay time.
+ */
+export function partialSourceTf(target: Timeframe, openMs: number, clockMs: number): Timeframe | null {
+  const span = clockMs - openMs;
+  if (span <= 0) return null;
+  for (const tf of ALIGNED) {
+    const ms = timeframeMs(tf);
+    if (ms < timeframeMs(target) && span % ms === 0 && span / ms <= 1000) return tf;
+  }
+  return null;
+}
+
+/** Merges consecutive candles into one: first open, highest high, lowest low, last close. */
+export function mergeCandles<T extends { time: number; open: number; high: number; low: number; close: number }>(
+  parts: T[],
+  time: number,
+): { time: number; open: number; high: number; low: number; close: number } | null {
+  if (parts.length === 0) return null;
+  return {
+    time,
+    open: parts[0]!.open,
+    high: Math.max(...parts.map((p) => p.high)),
+    low: Math.min(...parts.map((p) => p.low)),
+    close: parts[parts.length - 1]!.close,
+  };
 }

@@ -53,9 +53,12 @@ export function SymbolBar({ symbol, onSymbol, timeframe, onTimeframe, tickers, r
               key={tf.value}
               type="button"
               disabled={!onTimeframe}
+              title={tf.title}
+              aria-label={tf.title}
+              aria-pressed={tf.value === timeframe}
               onClick={() => onTimeframe?.(tf.value)}
               className={cn(
-                "num rounded px-2 py-1 text-xs transition-colors",
+                "num rounded px-1.5 py-1 text-xs transition-colors",
                 tf.value === timeframe ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                 !onTimeframe && tf.value !== timeframe && "hidden",
               )}
