@@ -91,7 +91,13 @@ export function DrawingLayer(props: Props) {
     if (d.type === "text") {
       const p = xy(d.at);
       return p ? (
-        <text x={p.x + 5} y={p.y - 6} fill={color} fontSize={12} fontFamily="IBM Plex Sans, sans-serif">
+        <text
+          x={p.x + 5}
+          y={p.y - 6}
+          fill={color}
+          fontSize={12}
+          fontFamily="IBM Plex Sans, sans-serif"
+        >
           {d.text}
         </text>
       ) : null;
@@ -138,15 +144,23 @@ export function DrawingLayer(props: Props) {
             strokeWidth={1.4}
             strokeDasharray={d.type === "measure" || dash ? "5 4" : undefined}
           />
-          {d.type === "measure" && (() => {
-            const stats = measureStats(d.a, d.b, barMs);
-            const label = `${stats.change >= 0 ? "+" : ""}${stats.change.toFixed(digits)} (${stats.percent.toFixed(2)}%) · ${stats.bars} bars`;
-            return (
-              <text x={x + w / 2} y={Math.max(14, y - 7)} fill={color} fontSize={11} textAnchor="middle" fontFamily="JetBrains Mono, monospace">
-                {label}
-              </text>
-            );
-          })()}
+          {d.type === "measure" &&
+            (() => {
+              const stats = measureStats(d.a, d.b, barMs);
+              const label = `${stats.change >= 0 ? "+" : ""}${stats.change.toFixed(digits)} (${stats.percent.toFixed(2)}%) · ${stats.bars} bars`;
+              return (
+                <text
+                  x={x + w / 2}
+                  y={Math.max(14, y - 7)}
+                  fill={color}
+                  fontSize={11}
+                  textAnchor="middle"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {label}
+                </text>
+              );
+            })()}
         </g>
       );
     }
@@ -159,7 +173,11 @@ export function DrawingLayer(props: Props) {
       const b2 = { x: b.x, y: b.y + offset };
       return (
         <g>
-          <polygon points={`${a.x},${a.y} ${b.x},${b.y} ${b2.x},${b2.y} ${a2.x},${a2.y}`} fill={color} fillOpacity={0.08} />
+          <polygon
+            points={`${a.x},${a.y} ${b.x},${b.y} ${b2.x},${b2.y} ${a2.x},${a2.y}`}
+            fill={color}
+            fillOpacity={0.08}
+          />
           {line(a, b, dash)}
           {line(a2, b2, dash)}
         </g>
@@ -177,7 +195,13 @@ export function DrawingLayer(props: Props) {
             return (
               <g key={ratio}>
                 {line({ x: x1, y }, { x: x2, y }, dash)}
-                <text x={x2 + 4} y={y + 3} fill={color} fontSize={9} fontFamily="JetBrains Mono, monospace">
+                <text
+                  x={x2 + 4}
+                  y={y + 3}
+                  fill={color}
+                  fontSize={9}
+                  fontFamily="JetBrains Mono, monospace"
+                >
                   {ratio.toFixed(3)} · {price.toFixed(digits)}
                 </text>
               </g>
@@ -192,7 +216,12 @@ export function DrawingLayer(props: Props) {
   let preview: Drawing | null = null;
   if (props.brushing && props.brushing.length > 1) {
     preview = { id: "brush-preview", type: "brush", points: props.brushing };
-  } else if (props.pending.length > 0 && props.hover && props.tool !== "pointer" && props.tool !== "brush") {
+  } else if (
+    props.pending.length > 0 &&
+    props.hover &&
+    props.tool !== "pointer" &&
+    props.tool !== "brush"
+  ) {
     preview = createDrawing("drawing-preview", props.tool, [...props.pending, props.hover]);
   }
 
@@ -208,11 +237,21 @@ export function DrawingLayer(props: Props) {
       aria-hidden="true"
     >
       <defs>
-        <marker id={markerId} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+        <marker
+          id={markerId}
+          markerWidth="8"
+          markerHeight="8"
+          refX="7"
+          refY="4"
+          orient="auto"
+          markerUnits="strokeWidth"
+        >
           <path d="M0,0 L8,4 L0,8 Z" fill={color} />
         </marker>
       </defs>
-      {drawings.map((d) => <g key={d.id}>{renderDrawing(d)}</g>)}
+      {drawings.map((d) => (
+        <g key={d.id}>{renderDrawing(d)}</g>
+      ))}
       {preview && <g opacity={0.75}>{renderDrawing(preview, true)}</g>}
     </svg>
   );

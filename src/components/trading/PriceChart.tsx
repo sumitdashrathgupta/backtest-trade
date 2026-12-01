@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type {
   IChartApi,
   IPriceLine,
@@ -146,8 +146,14 @@ export function PriceChart({
 
   // Drawings are scoped to a market, not a timeframe, so analysis survives timeframe changes.
   const scope = drawingsKey ? `aurum:drawings:${drawingsKey}` : `view:${viewKey}`;
-  const [drawState, setDrawState] = useState<{ scope: string; items: Drawing[] }>({ scope: "", items: [] });
-  const drawings = drawState.scope === scope ? drawState.items : [];
+  const [drawState, setDrawState] = useState<{ scope: string; items: Drawing[] }>({
+    scope: "",
+    items: [],
+  });
+  const drawings = useMemo(
+    () => (drawState.scope === scope ? drawState.items : []),
+    [drawState.scope, drawState.items, scope],
+  );
   const [tool, setToolState] = useState<DrawingTool>("pointer");
   const toolRef = useRef<DrawingTool>("pointer");
   const [pendingCount, setPendingCount] = useState(0);
@@ -178,8 +184,30 @@ export function PriceChart({
     });
   };
 
-  const latest = useRef({ candles, lines, markers, viewKey, drawings, pick, onPick, onLineDrag, digits, updateDrawings });
-  latest.current = { candles, lines, markers, viewKey, drawings, pick, onPick, onLineDrag, digits, updateDrawings };
+  const latest = useRef({
+    candles,
+    lines,
+    markers,
+    viewKey,
+    drawings,
+    pick,
+    onPick,
+    onLineDrag,
+    digits,
+    updateDrawings,
+  });
+  latest.current = {
+    candles,
+    lines,
+    markers,
+    viewKey,
+    drawings,
+    pick,
+    onPick,
+    onLineDrag,
+    digits,
+    updateDrawings,
+  };
 
   const round = (p: number) => Number(p.toFixed(latest.current.digits));
 
@@ -207,7 +235,13 @@ export function PriceChart({
 
     // Candles: incremental update when possible, full reset otherwise.
     const prev = prevRef.current;
-    const data = candles as unknown as { time: Time; open: number; high: number; low: number; close: number }[];
+    const data = candles as unknown as {
+      time: Time;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+    }[];
     if (
       prev &&
       prev.key === viewKey &&
@@ -221,7 +255,8 @@ export function PriceChart({
       series.setData(data);
       if (!prev || prev.key !== viewKey) {
         const n = candles.length;
-        if (n > 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 140), to: n + 8 });
+        if (n > 0)
+          chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 140), to: n + 8 });
       }
     }
     prevRef.current = { key: viewKey, len: candles.length, first: candles[0]?.time };
@@ -404,11 +439,13 @@ export function PriceChart({
           }
         };
         for (const { line, pl } of posLinesRef.current) {
-          if ((line.positionId || line.preview) && (line.kind === "sl" || line.kind === "tp")) consider({ type: "line", line, pl, price: line.price });
+          if ((line.positionId || line.preview) && (line.kind === "sl" || line.kind === "tp"))
+            consider({ type: "line", line, pl, price: line.price });
         }
         for (const h of hLinesRef.current) {
           const d = latest.current.drawings.find((x) => x.id === h.id);
-          if (d?.type === "hline") consider({ type: "drawing", id: h.id, pl: h.pl, price: d.price });
+          if (d?.type === "hline")
+            consider({ type: "drawing", id: h.id, pl: h.pl, price: d.price });
         }
         return best;
       };
@@ -425,7 +462,12 @@ export function PriceChart({
         if (brush) {
           const point = pointAt(localX(e), localY(e));
           const last = brush[brush.length - 1];
-          if (point && (!last || last.time !== point.time || Math.abs(last.price - point.price) >= 1 / 10 ** digits)) {
+          if (
+            point &&
+            (!last ||
+              last.time !== point.time ||
+              Math.abs(last.price - point.price) >= 1 / 10 ** digits)
+          ) {
             brush.push(point);
             redrawRef.current();
           }
@@ -468,20 +510,32 @@ export function PriceChart({
           setInteractive(true);
           suppressClickRef.current = true;
           if (brush.length > 1) {
-            latest.current.updateDrawings((d) => [...d, { id: uid(), type: "brush", points: brush }]);
+            latest.current.updateDrawings((d) => [
+              ...d,
+              { id: uid(), type: "brush", points: brush },
+            ]);
           }
           setTool("pointer");
-          window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+          window.setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 0);
           return;
         }
         const drag = dragRef.current;
-        if (!drag) return;
+        if (!drag) {
+          setInteractive(true);
+          return;
+        }
         dragRef.current = null;
         if (drag.type === "line") {
           latest.current.onLineDrag?.(drag.line, drag.price);
           applyRef.current();
         } else {
-          latest.current.updateDrawings((d) => d.map((x) => (x.id === drag.id && x.type === "hline" ? { ...x, price: drag.price } : x)));
+          latest.current.updateDrawings((d) =>
+            d.map((x) =>
+              x.id === drag.id && x.type === "hline" ? { ...x, price: drag.price } : x,
+            ),
+          );
         }
       };
       const onLeave = () => {
@@ -520,21 +574,32 @@ export function PriceChart({
         captureRef.current = async () => {
           const c = chartRef.current;
           if (!c) return null;
-          const base = await new Promise<Blob | null>((resolve) => c.takeScreenshot().toBlob(resolve, "image/png"));
+          const base = await new Promise<Blob | null>((resolve) =>
+            c.takeScreenshot().toBlob(resolve, "image/png"),
+          );
           const svg = svgRef.current;
           if (!base || !svg || latest.current.drawings.length === 0) return base;
           try {
-            const load = (blob: Blob) => new Promise<HTMLImageElement>((resolve, reject) => {
-              const url = URL.createObjectURL(blob);
-              const image = new Image();
-              image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
-              image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not capture drawing layer")); };
-              image.src = url;
-            });
+            const load = (blob: Blob) =>
+              new Promise<HTMLImageElement>((resolve, reject) => {
+                const url = URL.createObjectURL(blob);
+                const image = new Image();
+                image.onload = () => {
+                  URL.revokeObjectURL(url);
+                  resolve(image);
+                };
+                image.onerror = () => {
+                  URL.revokeObjectURL(url);
+                  reject(new Error("Could not capture drawing layer"));
+                };
+                image.src = url;
+              });
             const baseImage = await load(base);
             const copy = svg.cloneNode(true) as SVGSVGElement;
             copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-            const overlayBlob = new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml;charset=utf-8" });
+            const overlayBlob = new Blob([new XMLSerializer().serializeToString(copy)], {
+              type: "image/svg+xml;charset=utf-8",
+            });
             const overlayImage = await load(overlayBlob);
             const canvas = document.createElement("canvas");
             canvas.width = baseImage.naturalWidth;
@@ -543,7 +608,9 @@ export function PriceChart({
             if (!ctx) return base;
             ctx.drawImage(baseImage, 0, 0);
             ctx.drawImage(overlayImage, 0, 0, canvas.width, canvas.height);
-            return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+            return await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, "image/jpeg", 0.85),
+            );
           } catch {
             return base;
           }
@@ -587,7 +654,11 @@ export function PriceChart({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setTool("pointer");
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target instanceof HTMLInputElement)) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "z" &&
+        !(e.target instanceof HTMLInputElement)
+      ) {
         e.preventDefault();
         updateDrawings((d) => d.slice(0, -1));
       }
@@ -611,18 +682,22 @@ export function PriceChart({
   useEffect(() => {
     stepStartedRef.current = Date.now();
   }, [lastBarTime, playing, replayIntervalMs]);
-  const countdown = now === 0
-    ? "--:--"
-    : replayIntervalMs != null
-      ? playing
-        ? formatCountdown(stepStartedRef.current + replayIntervalMs - now)
-        : "Paused"
-      : lastBar
-        ? formatCountdown(barEndMs(timeframe, lastBar.time) - now)
-        : "--:--";
+  const countdown =
+    now === 0
+      ? "--:--"
+      : replayIntervalMs != null
+        ? playing
+          ? formatCountdown(stepStartedRef.current + replayIntervalMs - now)
+          : "Paused"
+        : lastBar
+          ? formatCountdown(barEndMs(timeframe, lastBar.time) - now)
+          : "--:--";
   const lastPriceY = ready && lastBar ? seriesRef.current?.priceToCoordinate(lastBar.close) : null;
   const chartHeight = elRef.current?.clientHeight ?? 0;
-  const countdownTop = lastPriceY == null ? 64 : Math.min(Math.max(48, lastPriceY - 15), Math.max(48, chartHeight - 50));
+  const countdownTop =
+    lastPriceY == null
+      ? 64
+      : Math.min(Math.max(48, lastPriceY - 15), Math.max(48, chartHeight - 50));
 
   const activeLabel = TOOLS.find((t) => t.id === tool)?.label ?? "Drawing";
   const hint = pick
@@ -639,7 +714,10 @@ export function PriceChart({
 
   return (
     <div className="relative h-full w-full">
-      <div ref={elRef} className={cn("h-full w-full", (tool !== "pointer" || pick) && "cursor-crosshair")} />
+      <div
+        ref={elRef}
+        className={cn("h-full w-full", (tool !== "pointer" || pick) && "cursor-crosshair")}
+      />
       <DrawingLayer
         chart={chartRef.current}
         series={seriesRef.current}
@@ -668,7 +746,9 @@ export function PriceChart({
             onClick={() => setTool(t.id)}
             className={cn(
               "grid h-7 w-7 shrink-0 place-items-center rounded transition-colors",
-              tool === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+              tool === t.id
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
             <t.icon className="h-4 w-4" />
@@ -713,7 +793,9 @@ export function PriceChart({
       {lastBar && now > 0 && (
         <div
           role="timer"
-          aria-label={replayIntervalMs != null ? "Next replay candle countdown" : "Candle close countdown"}
+          aria-label={
+            replayIntervalMs != null ? "Next replay candle countdown" : "Candle close countdown"
+          }
           className="num pointer-events-none absolute right-0.5 z-[6] rounded-sm bg-primary px-1.5 py-0.5 text-center text-[10px] font-semibold leading-tight text-primary-foreground shadow-md"
           style={{ top: countdownTop }}
         >
