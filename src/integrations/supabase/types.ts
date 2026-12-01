@@ -22,6 +22,7 @@ export type Database = {
           starting_balance: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string
@@ -63,6 +64,7 @@ export type Database = {
           timeframe: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           close_reason?: string | null
           closed_at?: string | null
@@ -118,7 +120,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      demo_realized_pnl: { Args: never; Returns: number }
+      demo_realized_pnl: { Args: Record<PropertyKey, never>; Returns: number }
     }
     Enums: {
       [_ in never]: never
