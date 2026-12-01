@@ -513,6 +513,9 @@ function Backtest() {
             <PriceChart
               candles={visible}
               viewKey={`${session.id}:${session.timeframe}`}
+              timeframe={session.timeframe}
+              replayIntervalMs={SPEEDS[speed]!.ms}
+              playing={playing}
               lines={lines}
               markers={markers}
               digits={INSTRUMENTS[session.symbol].digits}

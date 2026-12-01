@@ -252,6 +252,7 @@ function Terminal() {
           <PriceChart
             candles={candles}
             viewKey={`${symbol}-${timeframe}`}
+            timeframe={timeframe}
             lines={lines}
             digits={INSTRUMENTS[symbol].digits}
             drawingsKey={`demo:${symbol}`}

@@ -7,8 +7,33 @@ import type {
   MouseEventParams,
   Time,
 } from "lightweight-charts";
-import { Minus, MousePointer2, Trash2, TrendingUp, Undo2 } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Copy,
+  ListOrdered,
+  Minus,
+  MousePointer2,
+  MoveVertical,
+  Pencil,
+  Ruler,
+  Square,
+  Trash2,
+  TrendingUp,
+  Type,
+  Undo2,
+} from "lucide-react";
+import { DrawingLayer } from "@/components/trading/DrawingLayer";
 import type { Candle } from "@/lib/market";
+import { barEndMs, timeframeMs, type Timeframe } from "@/lib/instruments";
+import {
+  createDrawing,
+  formatCountdown,
+  requiredClicks,
+  type ChartPoint,
+  type Drawing,
+  type DrawingTool,
+} from "@/lib/drawings";
 import { cn } from "@/lib/utils";
 
 export interface ChartLine {
@@ -27,21 +52,13 @@ export interface ChartMarker {
   text?: string;
 }
 
-interface Point {
-  time: number;
-  price: number;
-}
-
-export type Drawing =
-  | { id: string; type: "hline"; price: number }
-  | { id: string; type: "trend"; a: Point; b: Point };
-
-type Tool = "pointer" | "hline" | "trend";
+export type { Drawing } from "@/lib/drawings";
 
 interface Props {
   candles: Candle[];
   /** Changing this resets the view (new symbol, timeframe or session). */
   viewKey: string;
+  timeframe: Timeframe;
   lines?: ChartLine[];
   markers?: ChartMarker[];
   digits?: number;
@@ -52,6 +69,9 @@ interface Props {
   onPick?: (price: number) => void;
   onLineDrag?: (line: ChartLine, price: number) => void;
   captureRef?: MutableRefObject<(() => Promise<Blob | null>) | null>;
+  /** Replay countdown uses this step interval instead of the wall-clock candle close. */
+  replayIntervalMs?: number;
+  playing?: boolean;
 }
 
 /** Resolves a CSS color token (oklch) to rgb() the chart canvas understands. */
@@ -75,9 +95,25 @@ type DragTarget =
 const HIT_PX = 6;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
+const TOOLS: { id: DrawingTool; label: string; icon: typeof Minus }[] = [
+  { id: "pointer", label: "Pointer / pan chart", icon: MousePointer2 },
+  { id: "trend", label: "Trend line", icon: TrendingUp },
+  { id: "hline", label: "Horizontal level", icon: Minus },
+  { id: "ray", label: "Ray", icon: ArrowRight },
+  { id: "vline", label: "Vertical line", icon: MoveVertical },
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "channel", label: "Parallel channel (3 clicks)", icon: Copy },
+  { id: "fib", label: "Fibonacci retracement", icon: ListOrdered },
+  { id: "brush", label: "Freehand brush (drag)", icon: Pencil },
+  { id: "arrow", label: "Arrow", icon: ArrowUpRight },
+  { id: "text", label: "Text note", icon: Type },
+  { id: "measure", label: "Measure price, percent and bars", icon: Ruler },
+];
+
 export function PriceChart({
   candles,
   viewKey,
+  timeframe,
   lines = [],
   markers,
   digits = 2,
@@ -86,30 +122,41 @@ export function PriceChart({
   onPick,
   onLineDrag,
   captureRef,
+  replayIntervalMs,
+  playing = false,
 }: Props) {
   const elRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const lwRef = useRef<LW | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const posLinesRef = useRef<{ line: ChartLine; pl: IPriceLine }[]>([]);
   const hLinesRef = useRef<{ id: string; pl: IPriceLine }[]>([]);
-  const trendsRef = useRef<ISeriesApi<"Line">[]>([]);
-  const previewRef = useRef<ISeriesApi<"Line"> | null>(null);
-  const pendingRef = useRef<Point | null>(null);
+  const pendingRef = useRef<ChartPoint[]>([]);
+  const hoverRef = useRef<ChartPoint | null>(null);
+  const brushingRef = useRef<ChartPoint[] | null>(null);
+  const suppressClickRef = useRef(false);
   const dragRef = useRef<DragTarget | null>(null);
   const colorsRef = useRef({ buy: "#3c9", sell: "#e55", primary: "#db3" });
   const prevRef = useRef<{ key: string; len: number; first: number | undefined } | null>(null);
   const readyRef = useRef(false);
   const [ready, setReady] = useState(false);
+  const [overlayVersion, setOverlayVersion] = useState(0);
 
-  // Drawings, scoped to the storage key (or the current view when not persisted).
+  // Drawings are scoped to a market, not a timeframe, so analysis survives timeframe changes.
   const scope = drawingsKey ? `aurum:drawings:${drawingsKey}` : `view:${viewKey}`;
   const [drawState, setDrawState] = useState<{ scope: string; items: Drawing[] }>({ scope: "", items: [] });
   const drawings = drawState.scope === scope ? drawState.items : [];
-  const [tool, setToolState] = useState<Tool>("pointer");
-  const toolRef = useRef<Tool>("pointer");
-  const [pendingTrend, setPendingTrend] = useState(false);
+  const [tool, setToolState] = useState<DrawingTool>("pointer");
+  const toolRef = useRef<DrawingTool>("pointer");
+  const [pendingCount, setPendingCount] = useState(0);
+  const [noteText, setNoteText] = useState("Note");
+  const noteTextRef = useRef(noteText);
+  noteTextRef.current = noteText;
+
+  const redrawRef = useRef<() => void>(() => {});
+  redrawRef.current = () => setOverlayVersion((v) => v + 1);
 
   useEffect(() => {
     let items: Drawing[] = [];
@@ -136,17 +183,18 @@ export function PriceChart({
 
   const round = (p: number) => Number(p.toFixed(latest.current.digits));
 
-  const clearPreview = () => {
-    pendingRef.current = null;
-    setPendingTrend(false);
-    if (previewRef.current && chartRef.current) chartRef.current.removeSeries(previewRef.current);
-    previewRef.current = null;
+  const clearPending = () => {
+    pendingRef.current = [];
+    hoverRef.current = null;
+    brushingRef.current = null;
+    setPendingCount(0);
+    redrawRef.current();
   };
 
-  const setTool = (t: Tool) => {
+  const setTool = (t: DrawingTool) => {
     toolRef.current = t;
     setToolState(t);
-    clearPreview();
+    clearPending();
   };
 
   const applyRef = useRef<() => void>(() => {});
@@ -212,36 +260,16 @@ export function PriceChart({
         })),
       );
     }
-  };
-
-  const addTrendSeries = (a: Point, b: Point, dotted: boolean) => {
-    const chart = chartRef.current!;
-    const lw = lwRef.current!;
-    const s = chart.addSeries(lw.LineSeries, {
-      color: colorsRef.current.primary,
-      lineWidth: 2,
-      lineStyle: dotted ? lw.LineStyle.Dashed : lw.LineStyle.Solid,
-      lastValueVisible: false,
-      priceLineVisible: false,
-      crosshairMarkerVisible: false,
-      pointMarkersVisible: true,
-      autoscaleInfoProvider: () => null,
-    });
-    const pts = [a, b].sort((x, y) => x.time - y.time);
-    s.setData(pts.map((p) => ({ time: p.time as Time, value: p.price })));
-    return s;
+    redrawRef.current();
   };
 
   const applyDrawingsRef = useRef<() => void>(() => {});
   applyDrawingsRef.current = () => {
-    const chart = chartRef.current;
     const series = seriesRef.current;
     const lw = lwRef.current;
-    if (!chart || !series || !lw) return;
+    if (!series || !lw) return;
     for (const h of hLinesRef.current) series.removePriceLine(h.pl);
-    for (const t of trendsRef.current) chart.removeSeries(t);
     hLinesRef.current = [];
-    trendsRef.current = [];
     for (const d of latest.current.drawings) {
       if (d.type === "hline") {
         hLinesRef.current.push({
@@ -255,10 +283,9 @@ export function PriceChart({
             title: "",
           }),
         });
-      } else if (d.a.time !== d.b.time) {
-        trendsRef.current.push(addTrendSeries(d.a, d.b, false));
       }
     }
+    redrawRef.current();
   };
 
   useEffect(() => {
@@ -311,46 +338,54 @@ export function PriceChart({
         const idx = Math.min(cs.length - 1, Math.max(0, Math.round(logical)));
         return cs[idx]?.time ?? null;
       };
+      const pointAt = (x: number, y: number): ChartPoint | null => {
+        const time = timeAt(x);
+        const raw = series.coordinateToPrice(y);
+        return time == null || raw == null ? null : { time, price: round(raw) };
+      };
 
       // Clicks: pick an order level, or place a drawing.
       const onClick = (param: MouseEventParams<Time>) => {
-        if (!param.point) return;
-        const raw = series.coordinateToPrice(param.point.y);
-        if (raw == null) return;
-        const price = round(raw);
+        if (!param.point || suppressClickRef.current) return;
+        const point = pointAt(param.point.x, param.point.y);
+        if (!point) return;
         const L = latest.current;
         if (L.pick && L.onPick) {
-          L.onPick(price);
+          L.onPick(point.price);
           return;
         }
         const t = toolRef.current;
-        if (t === "hline") {
-          L.updateDrawings((d) => [...d, { id: uid(), type: "hline", price }]);
+        if (t === "pointer" || t === "brush") return;
+        const needed = requiredClicks(t);
+        if (needed === 1) {
+          const drawing = createDrawing(uid(), t, [point], noteTextRef.current);
+          if (drawing) L.updateDrawings((d) => [...d, drawing]);
           setTool("pointer");
-        } else if (t === "trend") {
-          const time = timeAt(param.point.x);
-          if (time == null) return;
-          const a = pendingRef.current;
-          if (!a) {
-            pendingRef.current = { time, price };
-            setPendingTrend(true);
-          } else if (a.time !== time) {
-            L.updateDrawings((d) => [...d, { id: uid(), type: "trend", a, b: { time, price } }]);
-            setTool("pointer");
-          }
+          return;
         }
+        const previous = pendingRef.current;
+        const last = previous[previous.length - 1];
+        if (last && last.time === point.time && last.price === point.price) return;
+        const points = [...previous, point];
+        if (points.length < needed) {
+          pendingRef.current = points;
+          setPendingCount(points.length);
+          redrawRef.current();
+          return;
+        }
+        const drawing = createDrawing(uid(), t, points, noteTextRef.current);
+        if (drawing) L.updateDrawings((d) => [...d, drawing]);
+        setTool("pointer");
       };
       chart.subscribeClick(onClick);
 
-      // Live preview of a trend line between the first click and the cursor.
+      // Live preview between the points already clicked and the cursor.
       const onCross = (param: MouseEventParams<Time>) => {
-        const a = pendingRef.current;
-        if (!a || !param.point) return;
-        const time = timeAt(param.point.x);
-        const raw = series.coordinateToPrice(param.point.y);
-        if (time == null || raw == null || time === a.time) return;
-        if (previewRef.current) chart.removeSeries(previewRef.current);
-        previewRef.current = addTrendSeries(a, { time, price: raw }, true);
+        if (pendingRef.current.length === 0 || !param.point) return;
+        const point = pointAt(param.point.x, param.point.y);
+        if (!point) return;
+        hoverRef.current = point;
+        redrawRef.current();
       };
       chart.subscribeCrosshairMove(onCross);
 
@@ -383,8 +418,19 @@ export function PriceChart({
         interactive = on;
         chart.applyOptions({ handleScroll: on, handleScale: on });
       };
+      const localX = (e: MouseEvent) => e.clientX - el.getBoundingClientRect().left;
       const localY = (e: MouseEvent) => e.clientY - el.getBoundingClientRect().top;
       const onMove = (e: MouseEvent) => {
+        const brush = brushingRef.current;
+        if (brush) {
+          const point = pointAt(localX(e), localY(e));
+          const last = brush[brush.length - 1];
+          if (point && (!last || last.time !== point.time || Math.abs(last.price - point.price) >= 1 / 10 ** digits)) {
+            brush.push(point);
+            redrawRef.current();
+          }
+          return;
+        }
         const drag = dragRef.current;
         if (drag) {
           const p = series.coordinateToPrice(localY(e));
@@ -400,6 +446,15 @@ export function PriceChart({
       };
       const onDown = (e: MouseEvent) => {
         if (e.button !== 0) return;
+        if (toolRef.current === "brush") {
+          const point = pointAt(localX(e), localY(e));
+          if (!point) return;
+          brushingRef.current = [point];
+          setInteractive(false);
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         const hit = findHit(localY(e));
         if (!hit) return;
         dragRef.current = hit;
@@ -407,6 +462,18 @@ export function PriceChart({
         e.stopPropagation();
       };
       const onUp = () => {
+        const brush = brushingRef.current;
+        if (brush) {
+          brushingRef.current = null;
+          setInteractive(true);
+          suppressClickRef.current = true;
+          if (brush.length > 1) {
+            latest.current.updateDrawings((d) => [...d, { id: uid(), type: "brush", points: brush }]);
+          }
+          setTool("pointer");
+          window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+          return;
+        }
         const drag = dragRef.current;
         if (!drag) return;
         dragRef.current = null;
@@ -418,9 +485,11 @@ export function PriceChart({
         }
       };
       const onLeave = () => {
-        if (!dragRef.current) {
+        if (!dragRef.current && !brushingRef.current) {
           setInteractive(true);
           el.style.cursor = "";
+          hoverRef.current = null;
+          redrawRef.current();
         }
       };
       el.addEventListener("mousemove", onMove);
@@ -428,6 +497,12 @@ export function PriceChart({
       el.addEventListener("mouseleave", onLeave);
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
+      const onRange = () => redrawRef.current();
+      chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+      const resizeObserver = new ResizeObserver(() => redrawRef.current());
+      resizeObserver.observe(el);
+      // Also tracks price-scale changes, which lightweight-charts does not expose as an event.
+      const redrawTimer = window.setInterval(() => redrawRef.current(), 100);
       cleanups.push(() => {
         el.removeEventListener("mousemove", onMove);
         el.removeEventListener("mousedown", onDown, true);
@@ -436,15 +511,43 @@ export function PriceChart({
         window.removeEventListener("mouseup", onUp);
         chart.unsubscribeClick(onClick);
         chart.unsubscribeCrosshairMove(onCross);
+        chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+        resizeObserver.disconnect();
+        window.clearInterval(redrawTimer);
       });
 
       if (captureRef) {
-        captureRef.current = () =>
-          new Promise((resolve) => {
-            const c = chartRef.current;
-            if (!c) return resolve(null);
-            c.takeScreenshot().toBlob((b) => resolve(b), "image/jpeg", 0.85);
-          });
+        captureRef.current = async () => {
+          const c = chartRef.current;
+          if (!c) return null;
+          const base = await new Promise<Blob | null>((resolve) => c.takeScreenshot().toBlob(resolve, "image/png"));
+          const svg = svgRef.current;
+          if (!base || !svg || latest.current.drawings.length === 0) return base;
+          try {
+            const load = (blob: Blob) => new Promise<HTMLImageElement>((resolve, reject) => {
+              const url = URL.createObjectURL(blob);
+              const image = new Image();
+              image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+              image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not capture drawing layer")); };
+              image.src = url;
+            });
+            const baseImage = await load(base);
+            const copy = svg.cloneNode(true) as SVGSVGElement;
+            copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+            const overlayBlob = new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml;charset=utf-8" });
+            const overlayImage = await load(overlayBlob);
+            const canvas = document.createElement("canvas");
+            canvas.width = baseImage.naturalWidth;
+            canvas.height = baseImage.naturalHeight;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return base;
+            ctx.drawImage(baseImage, 0, 0);
+            ctx.drawImage(overlayImage, 0, 0, canvas.width, canvas.height);
+            return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+          } catch {
+            return base;
+          }
+        };
       }
 
       readyRef.current = true;
@@ -462,9 +565,9 @@ export function PriceChart({
       markersRef.current = null;
       posLinesRef.current = [];
       hLinesRef.current = [];
-      trendsRef.current = [];
-      previewRef.current = null;
-      pendingRef.current = null;
+      pendingRef.current = [];
+      hoverRef.current = null;
+      brushingRef.current = null;
       prevRef.current = null;
       readyRef.current = false;
       setReady(false);
@@ -480,36 +583,82 @@ export function PriceChart({
     if (ready) applyDrawingsRef.current();
   }, [drawings, ready]);
 
-  // Esc cancels the active tool.
+  // Esc cancels the active tool; Ctrl/Cmd+Z undoes the last drawing.
   useEffect(() => {
-    if (tool === "pointer" && !pendingTrend) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTool("pointer");
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTool("pointer");
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        updateDrawings((d) => d.slice(0, -1));
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, pendingTrend]);
+  }, [scope]);
 
+  // Live candle-close clock, or time until the next replay step.
+  const [now, setNow] = useState(0);
+  const stepStartedRef = useRef(0);
+  const lastBar = candles[candles.length - 1];
+  const lastBarTime = lastBar?.time;
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, []);
+  useEffect(() => {
+    stepStartedRef.current = Date.now();
+  }, [lastBarTime, playing, replayIntervalMs]);
+  const countdown = now === 0
+    ? "--:--"
+    : replayIntervalMs != null
+      ? playing
+        ? formatCountdown(stepStartedRef.current + replayIntervalMs - now)
+        : "Paused"
+      : lastBar
+        ? formatCountdown(barEndMs(timeframe, lastBar.time) - now)
+        : "--:--";
+  const lastPriceY = ready && lastBar ? seriesRef.current?.priceToCoordinate(lastBar.close) : null;
+  const chartHeight = elRef.current?.clientHeight ?? 0;
+  const countdownTop = lastPriceY == null ? 64 : Math.min(Math.max(48, lastPriceY - 15), Math.max(48, chartHeight - 50));
+
+  const activeLabel = TOOLS.find((t) => t.id === tool)?.label ?? "Drawing";
   const hint = pick
     ? `Click the chart to set your ${pick === "sl" ? "stop loss" : "take profit"}`
-    : tool === "hline"
-      ? "Click to place a horizontal level · Esc to cancel"
-      : tool === "trend"
-        ? pendingTrend
-          ? "Click the second point"
-          : "Click the first point of the trend line · Esc to cancel"
-        : null;
-
-  const tools: { id: Tool; label: string; icon: typeof Minus }[] = [
-    { id: "pointer", label: "Pointer", icon: MousePointer2 },
-    { id: "hline", label: "Horizontal level", icon: Minus },
-    { id: "trend", label: "Trend line", icon: TrendingUp },
-  ];
+    : tool === "pointer"
+      ? null
+      : tool === "brush"
+        ? "Drag on the chart to draw freehand · Esc to cancel"
+        : requiredClicks(tool) === 1
+          ? tool === "text"
+            ? "Click to place your note · Esc to cancel"
+            : `Click to place ${activeLabel.toLowerCase()} · Esc to cancel`
+          : `Click point ${pendingCount + 1} of ${requiredClicks(tool)} for ${activeLabel.toLowerCase()} · Esc to cancel`;
 
   return (
     <div className="relative h-full w-full">
       <div ref={elRef} className={cn("h-full w-full", (tool !== "pointer" || pick) && "cursor-crosshair")} />
-      <div className="absolute left-2 top-2 z-10 flex items-center gap-0.5 rounded-md border bg-panel/90 p-0.5 backdrop-blur">
-        {tools.map((t) => (
+      <DrawingLayer
+        chart={chartRef.current}
+        series={seriesRef.current}
+        candles={candles}
+        drawings={drawings}
+        tool={tool}
+        pending={pendingRef.current}
+        hover={hoverRef.current}
+        brushing={brushingRef.current}
+        color={colorsRef.current.primary}
+        digits={digits}
+        barMs={timeframeMs(timeframe)}
+        width={elRef.current?.clientWidth ?? 0}
+        height={chartHeight}
+        version={overlayVersion}
+        svgRef={svgRef}
+      />
+      <div className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-0.5 overflow-x-auto rounded-md border bg-panel/95 p-0.5 shadow-lg backdrop-blur">
+        {TOOLS.map((t) => (
           <button
             key={t.id}
             type="button"
@@ -518,21 +667,30 @@ export function PriceChart({
             aria-pressed={tool === t.id}
             onClick={() => setTool(t.id)}
             className={cn(
-              "grid h-7 w-7 place-items-center rounded transition-colors",
+              "grid h-7 w-7 shrink-0 place-items-center rounded transition-colors",
               tool === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
             )}
           >
             <t.icon className="h-4 w-4" />
           </button>
         ))}
-        <span className="mx-0.5 h-5 w-px bg-border" />
+        {tool === "text" && (
+          <input
+            value={noteText}
+            onChange={(e) => setNoteText(e.target.value)}
+            aria-label="Note text"
+            className="h-7 w-24 shrink-0 rounded bg-secondary px-2 text-xs text-foreground outline-none ring-ring focus:ring-1"
+            placeholder="Note text"
+          />
+        )}
+        <span className="mx-0.5 h-5 w-px shrink-0 bg-border" />
         <button
           type="button"
-          title="Undo last drawing"
+          title="Undo last drawing (Ctrl+Z)"
           aria-label="Undo last drawing"
           disabled={drawings.length === 0}
           onClick={() => updateDrawings((d) => d.slice(0, -1))}
-          className="grid h-7 w-7 place-items-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
         >
           <Undo2 className="h-4 w-4" />
         </button>
@@ -542,14 +700,25 @@ export function PriceChart({
           aria-label="Clear drawings"
           disabled={drawings.length === 0}
           onClick={() => updateDrawings(() => [])}
-          className="grid h-7 w-7 place-items-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-40"
         >
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
       {hint && (
-        <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md border border-primary/40 bg-panel/95 px-3 py-1 text-xs text-foreground">
+        <div className="pointer-events-none absolute left-1/2 top-12 z-10 w-max max-w-[calc(100%-1rem)] -translate-x-1/2 rounded-md border border-primary/40 bg-panel/95 px-3 py-1 text-center text-xs text-foreground">
           {hint}
+        </div>
+      )}
+      {lastBar && now > 0 && (
+        <div
+          role="timer"
+          aria-label={replayIntervalMs != null ? "Next replay candle countdown" : "Candle close countdown"}
+          className="num pointer-events-none absolute right-0.5 z-[6] rounded-sm bg-primary px-1.5 py-0.5 text-center text-[10px] font-semibold leading-tight text-primary-foreground shadow-md"
+          style={{ top: countdownTop }}
+        >
+          <div>{lastBar.close.toFixed(digits)}</div>
+          <div>{countdown}</div>
         </div>
       )}
     </div>
