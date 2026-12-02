@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type RefObject } from "react";
-import type { IChartApi, ISeriesApi, Logical, Time } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, Logical } from "lightweight-charts";
 import type { Candle } from "@/lib/market";
 import {
   FIB_RATIOS,
@@ -8,7 +8,9 @@ import {
   type ChartPoint,
   type Drawing,
   type DrawingTool,
+  type DrawingStyle,
 } from "@/lib/drawings";
+import { drawingAnchors, logicalAtTime } from "@/lib/drawing-geometry";
 
 interface XY {
   x: number;
@@ -25,6 +27,9 @@ interface Props {
   hover: ChartPoint | null;
   brushing: ChartPoint[] | null;
   color: string;
+  palette: Record<DrawingStyle["color"], string>;
+  selectedId: string | null;
+  defaultStyle: DrawingStyle;
   digits: number;
   barMs: number;
   width: number;
@@ -38,28 +43,11 @@ export function DrawingLayer(props: Props) {
   const { chart, series, candles, drawings, color, digits, barMs, width, height } = props;
   const markerId = `drawing-arrow-${useId().replace(/:/g, "")}`;
 
-  const logicalAt = (time: number): number => {
-    if (candles.length === 0) return 0;
-    let lo = 0;
-    let hi = candles.length - 1;
-    while (lo <= hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      if ((candles[mid]?.time ?? 0) < time) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    const right = Math.min(candles.length - 1, Math.max(0, lo));
-    const left = Math.max(0, right - 1);
-    if (candles[right]?.time === time) return right;
-    const lt = candles[left]?.time ?? time;
-    const rt = candles[right]?.time ?? time;
-    if (time <= (candles[0]?.time ?? time)) return 0;
-    if (time >= (candles[candles.length - 1]?.time ?? time)) return candles.length - 1;
-    return rt === lt ? left : left + ((time - lt) / (rt - lt)) * (right - left);
-  };
+  const times = candles.map(c => c.time);
 
   const xAtTime = (time: number): number | null => {
     if (!chart) return null;
-    return chart.timeScale().logicalToCoordinate(logicalAt(time) as Logical);
+    return chart.timeScale().logicalToCoordinate(logicalAtTime(times, time, barMs / 1000) as Logical);
   };
   const xy = (p: ChartPoint): XY | null => {
     if (!series) return null;
@@ -68,21 +56,24 @@ export function DrawingLayer(props: Props) {
     return x == null || y == null ? null : { x, y };
   };
 
-  const line = (a: XY, b: XY, dashed = false, arrow = false) => (
+  const renderDrawing = (d: Drawing, preview = false): ReactNode => {
+    const color = props.palette[d.style?.color ?? "primary"];
+    const strokeWidth = d.style?.width ?? 2;
+    const strokeDasharray = preview || d.style?.dash === "dashed" ? "6 4" : d.style?.dash === "dotted" ? "2 4" : undefined;
+    const line = (a: XY, b: XY, dashed = false, arrow = false) => (
     <line
       x1={a.x}
       y1={a.y}
       x2={b.x}
       y2={b.y}
       stroke={color}
-      strokeWidth={1.6}
-      strokeDasharray={dashed ? "5 4" : undefined}
+      strokeWidth={strokeWidth}
+      strokeDasharray={dashed ? "5 4" : strokeDasharray}
       markerEnd={arrow ? `url(#${markerId})` : undefined}
       vectorEffect="non-scaling-stroke"
     />
   );
 
-  const renderDrawing = (d: Drawing, preview = false): ReactNode => {
     const dash = preview;
     if (d.type === "vline") {
       const x = xAtTime(d.time);
@@ -110,7 +101,8 @@ export function DrawingLayer(props: Props) {
           points={points.map((p) => `${p.x},${p.y}`).join(" ")}
           fill="none"
           stroke={color}
-          strokeWidth={1.8}
+           strokeWidth={strokeWidth}
+           strokeDasharray={strokeDasharray}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -141,8 +133,8 @@ export function DrawingLayer(props: Props) {
             fill={color}
             fillOpacity={d.type === "measure" ? 0.06 : 0.12}
             stroke={color}
-            strokeWidth={1.4}
-            strokeDasharray={d.type === "measure" || dash ? "5 4" : undefined}
+             strokeWidth={strokeWidth}
+             strokeDasharray={d.type === "measure" || dash ? "5 4" : strokeDasharray}
           />
           {d.type === "measure" &&
             (() => {
@@ -225,11 +217,23 @@ export function DrawingLayer(props: Props) {
     preview = createDrawing("drawing-preview", props.tool, [...props.pending, props.hover]);
   }
 
+  if (preview) preview = { ...preview, style: props.defaultStyle };
+  const selected = drawings.find(d => d.id === props.selectedId);
+  let handles = selected ? drawingAnchors(selected).map(xy).filter((p): p is XY => p != null) : [];
+  if (selected?.type === "hline") {
+    const y = series?.priceToCoordinate(selected.price);
+    if (y != null) handles = [{ x: width / 2, y }];
+  }
+  if (selected?.type === "vline") {
+    const x = xAtTime(selected.time);
+    if (x != null) handles = [{ x, y: height / 2 }];
+  }
+
   return (
     <svg
       ref={props.svgRef}
       data-version={props.version}
-      className="pointer-events-none absolute inset-0 z-[5] h-full w-full overflow-visible"
+      className="pointer-events-none absolute inset-0 z-[5] h-full w-full overflow-hidden"
       width={width}
       height={height}
       viewBox={`0 0 ${Math.max(1, width)} ${Math.max(1, height)}`}
@@ -246,13 +250,14 @@ export function DrawingLayer(props: Props) {
           orient="auto"
           markerUnits="strokeWidth"
         >
-          <path d="M0,0 L8,4 L0,8 Z" fill={color} />
+          <path d="M0,0 L8,4 L0,8 Z" fill="context-stroke" />
         </marker>
       </defs>
       {drawings.map((d) => (
         <g key={d.id}>{renderDrawing(d)}</g>
       ))}
       {preview && <g opacity={0.75}>{renderDrawing(preview, true)}</g>}
+      {handles.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill={props.palette.foreground} stroke={color} strokeWidth={2} />)}
     </svg>
   );
 }

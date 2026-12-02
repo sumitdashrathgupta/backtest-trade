@@ -17,7 +17,15 @@ export type DrawingTool =
   | "text"
   | "measure";
 
-export type Drawing =
+export interface DrawingStyle {
+  color: "primary" | "buy" | "sell" | "chart-4" | "foreground";
+  width: 1 | 2 | 3 | 4;
+  dash: "solid" | "dashed" | "dotted";
+}
+
+export const DEFAULT_DRAWING_STYLE: DrawingStyle = { color: "primary", width: 2, dash: "solid" };
+
+export type Drawing = (
   | { id: string; type: "hline"; price: number }
   | { id: string; type: "vline"; time: number }
   | {
@@ -28,7 +36,8 @@ export type Drawing =
     }
   | { id: string; type: "channel"; a: ChartPoint; b: ChartPoint; c: ChartPoint }
   | { id: string; type: "brush"; points: ChartPoint[] }
-  | { id: string; type: "text"; at: ChartPoint; text: string };
+  | { id: string; type: "text"; at: ChartPoint; text: string }
+) & { style?: DrawingStyle; locked?: boolean };
 
 export const FIB_RATIOS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;
 

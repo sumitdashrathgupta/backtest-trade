@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- Drawing geometry and anchor editing live in browser-safe pure functions in `src/lib/drawing-geometry.ts`; both chart modes share the toolbar and renderer so editing stays consistent across timeframes.
 - Trading math (P&L, SL/TP exits, risk sizing, summaries) lives in `src/lib/trading.ts` as pure functions with tests in `src/lib/trading.test.ts`; pages only call it, so the numbers stay consistent everywhere.
 - Prices come from Binance public REST/WebSocket feeds in `src/lib/market.ts`; gold uses the PAXGUSDT feed as a spot-gold proxy until a keyed provider is added, so any new price source should plug in there.
 - Trade screenshots are stored in the private `trade-screenshots` bucket under `<user_id>/...` paths and shown through short-lived signed URLs, because storage policies scope access by the first folder.
