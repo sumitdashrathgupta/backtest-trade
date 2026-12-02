@@ -1,6 +1,9 @@
 import { FIB_RATIOS, type ChartPoint, type Drawing } from "./drawings";
 
-export interface XY { x: number; y: number }
+export interface XY {
+  x: number;
+  y: number;
+}
 export type ProjectPoint = (point: ChartPoint) => XY | null;
 
 /** Interpolate within history and extrapolate beyond it, never clamp future anchors. */
@@ -45,7 +48,9 @@ export function drawingAnchors(d: Drawing): ChartPoint[] {
 
 export function moveDrawing(d: Drawing, delta: ChartPoint, handle: number | null = null): Drawing {
   const move = (p: ChartPoint, index: number): ChartPoint =>
-    handle == null || handle === index ? { time: p.time + delta.time, price: p.price + delta.price } : p;
+    handle == null || handle === index
+      ? { time: p.time + delta.time, price: p.price + delta.price }
+      : p;
   if (d.type === "hline") return { ...d, price: d.price + delta.price };
   if (d.type === "vline") return { ...d, time: d.time + delta.time };
   if (d.type === "text") return { ...d, at: move(d.at, 0) };
@@ -58,12 +63,20 @@ function segmentDistance(p: XY, a: XY, b: XY, ray = false): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = dx * dx + dy * dy;
-  const t = length === 0 ? 0 : Math.max(0, Math.min(ray ? Infinity : 1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+  const t =
+    length === 0
+      ? 0
+      : Math.max(0, Math.min(ray ? Infinity : 1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }
 
 /** Returns an anchor index, null for the body, or undefined for no hit. */
-export function hitDrawing(d: Drawing, p: XY, project: ProjectPoint, tolerance = 7): number | null | undefined {
+export function hitDrawing(
+  d: Drawing,
+  p: XY,
+  project: ProjectPoint,
+  tolerance = 7,
+): number | null | undefined {
   const points = drawingAnchors(d).map(project);
   for (let i = 0; i < points.length; i++) {
     const a = points[i];
@@ -89,13 +102,23 @@ export function hitDrawing(d: Drawing, p: XY, project: ProjectPoint, tolerance =
   }
   const a = points[0];
   if (!a) return undefined;
-  if (d.type === "text") return p.x >= a.x && p.x <= a.x + d.text.length * 8 + 10 && Math.abs(p.y - a.y + 8) <= 14 ? null : undefined;
+  if (d.type === "text")
+    return p.x >= a.x && p.x <= a.x + d.text.length * 8 + 10 && Math.abs(p.y - a.y + 8) <= 14
+      ? null
+      : undefined;
   const b = points[1];
   if (!b) return undefined;
   if (d.type === "rect" || d.type === "measure") {
-    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x);
-    const y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
-    return p.x >= x1 - tolerance && p.x <= x2 + tolerance && p.y >= y1 - tolerance && p.y <= y2 + tolerance ? null : undefined;
+    const x1 = Math.min(a.x, b.x),
+      x2 = Math.max(a.x, b.x);
+    const y1 = Math.min(a.y, b.y),
+      y2 = Math.max(a.y, b.y);
+    return p.x >= x1 - tolerance &&
+      p.x <= x2 + tolerance &&
+      p.y >= y1 - tolerance &&
+      p.y <= y2 + tolerance
+      ? null
+      : undefined;
   }
   if (d.type === "fib") {
     for (const ratio of FIB_RATIOS) {
@@ -107,8 +130,9 @@ export function hitDrawing(d: Drawing, p: XY, project: ProjectPoint, tolerance =
   if (d.type === "channel") {
     const c = points[2];
     if (c && b.x !== a.x) {
-      const offset = c.y - a.y - (b.y - a.y) * (c.x - a.x) / (b.x - a.x);
-      if (segmentDistance(p, { x: a.x, y: a.y + offset }, { x: b.x, y: b.y + offset }) <= tolerance) return null;
+      const offset = c.y - a.y - ((b.y - a.y) * (c.x - a.x)) / (b.x - a.x);
+      if (segmentDistance(p, { x: a.x, y: a.y + offset }, { x: b.x, y: b.y + offset }) <= tolerance)
+        return null;
     }
   }
   return segmentDistance(p, a, b, d.type === "ray") <= tolerance ? null : undefined;

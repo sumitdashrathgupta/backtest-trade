@@ -43,11 +43,13 @@ export function DrawingLayer(props: Props) {
   const { chart, series, candles, drawings, color, digits, barMs, width, height } = props;
   const markerId = `drawing-arrow-${useId().replace(/:/g, "")}`;
 
-  const times = candles.map(c => c.time);
+  const times = candles.map((c) => c.time);
 
   const xAtTime = (time: number): number | null => {
     if (!chart) return null;
-    return chart.timeScale().logicalToCoordinate(logicalAtTime(times, time, barMs / 1000) as Logical);
+    return chart
+      .timeScale()
+      .logicalToCoordinate(logicalAtTime(times, time, barMs / 1000) as Logical);
   };
   const xy = (p: ChartPoint): XY | null => {
     if (!series) return null;
@@ -59,20 +61,25 @@ export function DrawingLayer(props: Props) {
   const renderDrawing = (d: Drawing, preview = false): ReactNode => {
     const color = props.palette[d.style?.color ?? "primary"];
     const strokeWidth = d.style?.width ?? 2;
-    const strokeDasharray = preview || d.style?.dash === "dashed" ? "6 4" : d.style?.dash === "dotted" ? "2 4" : undefined;
+    const strokeDasharray =
+      preview || d.style?.dash === "dashed"
+        ? "6 4"
+        : d.style?.dash === "dotted"
+          ? "2 4"
+          : undefined;
     const line = (a: XY, b: XY, dashed = false, arrow = false) => (
-    <line
-      x1={a.x}
-      y1={a.y}
-      x2={b.x}
-      y2={b.y}
-      stroke={color}
-      strokeWidth={strokeWidth}
-      strokeDasharray={dashed ? "5 4" : strokeDasharray}
-      markerEnd={arrow ? `url(#${markerId})` : undefined}
-      vectorEffect="non-scaling-stroke"
-    />
-  );
+      <line
+        x1={a.x}
+        y1={a.y}
+        x2={b.x}
+        y2={b.y}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dashed ? "5 4" : strokeDasharray}
+        markerEnd={arrow ? `url(#${markerId})` : undefined}
+        vectorEffect="non-scaling-stroke"
+      />
+    );
 
     const dash = preview;
     if (d.type === "vline") {
@@ -101,8 +108,8 @@ export function DrawingLayer(props: Props) {
           points={points.map((p) => `${p.x},${p.y}`).join(" ")}
           fill="none"
           stroke={color}
-           strokeWidth={strokeWidth}
-           strokeDasharray={strokeDasharray}
+          strokeWidth={strokeWidth}
+          strokeDasharray={strokeDasharray}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -133,8 +140,8 @@ export function DrawingLayer(props: Props) {
             fill={color}
             fillOpacity={d.type === "measure" ? 0.06 : 0.12}
             stroke={color}
-             strokeWidth={strokeWidth}
-             strokeDasharray={d.type === "measure" || dash ? "5 4" : strokeDasharray}
+            strokeWidth={strokeWidth}
+            strokeDasharray={d.type === "measure" || dash ? "5 4" : strokeDasharray}
           />
           {d.type === "measure" &&
             (() => {
@@ -218,8 +225,12 @@ export function DrawingLayer(props: Props) {
   }
 
   if (preview) preview = { ...preview, style: props.defaultStyle };
-  const selected = drawings.find(d => d.id === props.selectedId);
-  let handles = selected ? drawingAnchors(selected).map(xy).filter((p): p is XY => p != null) : [];
+  const selected = drawings.find((d) => d.id === props.selectedId);
+  let handles = selected
+    ? drawingAnchors(selected)
+        .map(xy)
+        .filter((p): p is XY => p != null)
+    : [];
   if (selected?.type === "hline") {
     const y = series?.priceToCoordinate(selected.price);
     if (y != null) handles = [{ x: width / 2, y }];
@@ -257,7 +268,17 @@ export function DrawingLayer(props: Props) {
         <g key={d.id}>{renderDrawing(d)}</g>
       ))}
       {preview && <g opacity={0.75}>{renderDrawing(preview, true)}</g>}
-      {handles.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={4} fill={props.palette.foreground} stroke={color} strokeWidth={2} />)}
+      {handles.map((p, i) => (
+        <circle
+          key={i}
+          cx={p.x}
+          cy={p.y}
+          r={4}
+          fill={props.palette.foreground}
+          stroke={color}
+          strokeWidth={2}
+        />
+      ))}
     </svg>
   );
 }

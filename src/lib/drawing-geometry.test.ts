@@ -2,13 +2,24 @@ import { describe, expect, it } from "vitest";
 import { hitDrawing, logicalAtTime, moveDrawing, timeAtLogical } from "./drawing-geometry";
 import type { Drawing } from "./drawings";
 
-const line: Drawing = { id: "trend", type: "trend", a: { time: 100, price: 200 }, b: { time: 200, price: 300 } };
+const line: Drawing = {
+  id: "trend",
+  type: "trend",
+  a: { time: 100, price: 200 },
+  b: { time: 200, price: 300 },
+};
 describe("drawing editing", () => {
   it("moves both anchors together without changing their separation", () => {
-    expect(moveDrawing(line, { time: 60, price: 10 })).toMatchObject({ a: { time: 160, price: 210 }, b: { time: 260, price: 310 } });
+    expect(moveDrawing(line, { time: 60, price: 10 })).toMatchObject({
+      a: { time: 160, price: 210 },
+      b: { time: 260, price: 310 },
+    });
   });
   it("resizes only the selected anchor", () => {
-    expect(moveDrawing(line, { time: 60, price: 10 }, 1)).toMatchObject({ a: { time: 100, price: 200 }, b: { time: 260, price: 310 } });
+    expect(moveDrawing(line, { time: 60, price: 10 }, 1)).toMatchObject({
+      a: { time: 100, price: 200 },
+      b: { time: 260, price: 310 },
+    });
   });
   it("distinguishes endpoint, body and empty-chart hits", () => {
     const project = (p: { time: number; price: number }) => ({ x: p.time, y: p.price });

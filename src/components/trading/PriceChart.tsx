@@ -79,7 +79,13 @@ function cssColor(name: string): string {
 type LW = typeof import("lightweight-charts");
 type DragTarget =
   | { type: "line"; line: ChartLine; pl: IPriceLine; price: number }
-  | { type: "shape"; original: Drawing; current: Drawing; start: ChartPoint; handle: number | null };
+  | {
+      type: "shape";
+      original: Drawing;
+      current: Drawing;
+      start: ChartPoint;
+      handle: number | null;
+    };
 
 const HIT_PX = 6;
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -128,7 +134,13 @@ export function PriceChart({
   const [stay, setStay] = useState(false);
   const optionsRef = useRef({ magnet, hidden, locked, stay, timeframe });
   optionsRef.current = { magnet, hidden, locked, stay, timeframe };
-  const paletteRef = useRef<Record<DrawingStyle["color"], string>>({ primary: "", buy: "", sell: "", "chart-4": "", foreground: "" });
+  const paletteRef = useRef<Record<DrawingStyle["color"], string>>({
+    primary: "",
+    buy: "",
+    sell: "",
+    "chart-4": "",
+    foreground: "",
+  });
   const historyRef = useRef<{ undo: Drawing[][]; redo: Drawing[][] }>({ undo: [], redo: [] });
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
 
@@ -191,7 +203,7 @@ export function PriceChart({
   };
   const deleteSelected = () => {
     if (!selectedId) return;
-    updateDrawings(ds => ds.filter(d => d.id !== selectedId));
+    updateDrawings((ds) => ds.filter((d) => d.id !== selectedId));
     setSelectedId(null);
   };
   const commandsRef = useRef({ historyAction, deleteSelected });
@@ -325,7 +337,12 @@ export function PriceChart({
             price: d.price,
             color: paletteRef.current[d.style?.color ?? "primary"],
             lineWidth: d.style?.width ?? 2,
-            lineStyle: d.style?.dash === "dashed" ? lw.LineStyle.Dashed : d.style?.dash === "dotted" ? lw.LineStyle.Dotted : lw.LineStyle.Solid,
+            lineStyle:
+              d.style?.dash === "dashed"
+                ? lw.LineStyle.Dashed
+                : d.style?.dash === "dotted"
+                  ? lw.LineStyle.Dotted
+                  : lw.LineStyle.Solid,
             axisLabelVisible: true,
             title: "",
           }),
@@ -353,7 +370,13 @@ export function PriceChart({
         primary: cssColor("--primary"),
       };
       colorsRef.current = colors;
-      paletteRef.current = { primary: colors.primary, buy: colors.buy, sell: colors.sell, "chart-4": cssColor("--chart-4"), foreground: cssColor("--foreground") };
+      paletteRef.current = {
+        primary: colors.primary,
+        buy: colors.buy,
+        sell: colors.sell,
+        "chart-4": cssColor("--chart-4"),
+        foreground: cssColor("--foreground"),
+      };
       const chart = lw.createChart(el, {
         autoSize: true,
         layout: {
@@ -383,16 +406,24 @@ export function PriceChart({
         const cs = latest.current.candles;
         const logical = chart.timeScale().coordinateToLogical(x);
         if (logical == null || cs.length === 0) return null;
-        return timeAtLogical(cs.map(c => c.time), Math.round(logical), timeframeMs(optionsRef.current.timeframe) / 1000);
+        return timeAtLogical(
+          cs.map((c) => c.time),
+          Math.round(logical),
+          timeframeMs(optionsRef.current.timeframe) / 1000,
+        );
       };
       const pointAt = (x: number, y: number): ChartPoint | null => {
         const time = timeAt(x);
         const raw = series.coordinateToPrice(y);
         if (time == null || raw == null) return null;
-        const candle = latest.current.candles.find(c => c.time === time);
-        const price = optionsRef.current.magnet && candle
-          ? [candle.open, candle.high, candle.low, candle.close].reduce((best, p) => Math.abs(p - raw) < Math.abs(best - raw) ? p : best, candle.open)
-          : raw;
+        const candle = latest.current.candles.find((c) => c.time === time);
+        const price =
+          optionsRef.current.magnet && candle
+            ? [candle.open, candle.high, candle.low, candle.close].reduce(
+                (best, p) => (Math.abs(p - raw) < Math.abs(best - raw) ? p : best),
+                candle.open,
+              )
+            : raw;
         return { time, price: round(price) };
       };
 
@@ -407,7 +438,10 @@ export function PriceChart({
           return;
         }
         const t = toolRef.current;
-        if (t === "pointer") { setSelectedId(null); return; }
+        if (t === "pointer") {
+          setSelectedId(null);
+          return;
+        }
         if (t === "brush") return;
         const needed = requiredClicks(t);
         if (needed === 1) {
@@ -416,7 +450,8 @@ export function PriceChart({
             L.updateDrawings((d) => [...d, { ...drawing, style: styleRef.current }]);
             if (!optionsRef.current.stay) setSelectedId(drawing.id);
           }
-          if (optionsRef.current.stay) clearPending(); else setTool("pointer");
+          if (optionsRef.current.stay) clearPending();
+          else setTool("pointer");
           return;
         }
         const previous = pendingRef.current;
@@ -433,9 +468,18 @@ export function PriceChart({
           L.updateDrawings((d) => [...d, { ...drawing, style: styleRef.current }]);
           if (!optionsRef.current.stay) setSelectedId(drawing.id);
         }
-        if (optionsRef.current.stay) clearPending(); else setTool("pointer");
+        if (optionsRef.current.stay) clearPending();
+        else setTool("pointer");
       };
-      chart.subscribeClick(onClick);
+      // Native clicks avoid the chart library's double-click suppression between drawing anchors.
+      const onNativeClick = (e: MouseEvent) => {
+        const rect = el.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        if (x >= chart.timeScale().width() || y >= el.clientHeight - 28) return;
+        onClick({ point: { x, y }, seriesData: new Map() } as MouseEventParams<Time>);
+      };
+      el.addEventListener("click", onNativeClick);
 
       // Live preview between the points already clicked and the cursor.
       const onCross = (param: MouseEventParams<Time>) => {
@@ -470,15 +514,24 @@ export function PriceChart({
         if (optionsRef.current.hidden) return null;
         const start = pointAt(x, y);
         if (!start) return null;
-        const times = latest.current.candles.map(c => c.time);
+        const times = latest.current.candles.map((c) => c.time);
         const project = (p: ChartPoint) => {
-          const px = chart.timeScale().logicalToCoordinate(logicalAtTime(times, p.time, timeframeMs(optionsRef.current.timeframe) / 1000) as Logical);
+          const px = chart
+            .timeScale()
+            .logicalToCoordinate(
+              logicalAtTime(
+                times,
+                p.time,
+                timeframeMs(optionsRef.current.timeframe) / 1000,
+              ) as Logical,
+            );
           const py = series.priceToCoordinate(p.price);
           return px == null || py == null ? null : { x: px, y: py };
         };
         for (const d of [...latest.current.drawings].reverse()) {
           const handle = hitDrawing(d, { x, y }, project);
-          if (handle !== undefined) return { type: "shape", original: d, current: d, start, handle };
+          if (handle !== undefined)
+            return { type: "shape", original: d, current: d, start, handle };
         }
         return best;
       };
@@ -511,12 +564,28 @@ export function PriceChart({
           if (drag.type === "shape") {
             const point = pointAt(localX(e), localY(e));
             if (!point) return;
-            const anchor = drag.handle == null ? drag.start : drag.original.type === "text" ? drag.original.at : "a" in drag.original ? [drag.original.a, drag.original.b, "c" in drag.original ? drag.original.c : undefined][drag.handle] : drag.start;
+            const anchor =
+              drag.handle == null
+                ? drag.start
+                : drag.original.type === "text"
+                  ? drag.original.at
+                  : "a" in drag.original
+                    ? [
+                        drag.original.a,
+                        drag.original.b,
+                        "c" in drag.original ? drag.original.c : undefined,
+                      ][drag.handle]
+                    : drag.start;
             const base = anchor ?? drag.start;
-            drag.current = moveDrawing(drag.original, { time: point.time - base.time, price: point.price - base.price }, drag.handle);
+            drag.current = moveDrawing(
+              drag.original,
+              { time: point.time - base.time, price: point.price - base.price },
+              drag.handle,
+            );
             setDragPreview(drag.current);
-            const horizontal = hLinesRef.current.find(h => h.id === drag.original.id);
-            if (horizontal && drag.current.type === "hline") horizontal.pl.applyOptions({ price: drag.current.price });
+            const horizontal = hLinesRef.current.find((h) => h.id === drag.original.id);
+            if (horizontal && drag.current.type === "hline")
+              horizontal.pl.applyOptions({ price: drag.current.price });
             return;
           }
           const p = series.coordinateToPrice(localY(e));
@@ -527,8 +596,19 @@ export function PriceChart({
           return;
         }
         const hit = findHit(localX(e), localY(e));
-        setInteractive(!hit);
-        el.style.cursor = toolRef.current !== "pointer" ? "crosshair" : hit?.type === "shape" ? (hit.original.locked || optionsRef.current.locked ? "pointer" : hit.handle == null ? "move" : "crosshair") : hit ? "ns-resize" : "";
+        setInteractive(toolRef.current === "pointer" && !latest.current.pick && !hit);
+        el.style.cursor =
+          toolRef.current !== "pointer"
+            ? "crosshair"
+            : hit?.type === "shape"
+              ? hit.original.locked || optionsRef.current.locked
+                ? "pointer"
+                : hit.handle == null
+                  ? "move"
+                  : "crosshair"
+              : hit
+                ? "ns-resize"
+                : "";
       };
       const onDown = (e: PointerEvent) => {
         if (e.button !== 0) return;
@@ -547,7 +627,9 @@ export function PriceChart({
           setSelectedId(hit.original.id);
           suppressClickRef.current = true;
           if (hit.original.locked || optionsRef.current.locked) {
-            window.setTimeout(() => { suppressClickRef.current = false; }, 100);
+            window.setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 100);
             e.preventDefault();
             return;
           }
@@ -569,7 +651,8 @@ export function PriceChart({
               { id: uid(), type: "brush", points: brush, style: styleRef.current },
             ]);
           }
-          if (optionsRef.current.stay) clearPending(); else setTool("pointer");
+          if (optionsRef.current.stay) clearPending();
+          else setTool("pointer");
           window.setTimeout(() => {
             suppressClickRef.current = false;
           }, 0);
@@ -577,7 +660,7 @@ export function PriceChart({
         }
         const drag = dragRef.current;
         if (!drag) {
-          setInteractive(true);
+          setInteractive(toolRef.current === "pointer" && !latest.current.pick);
           return;
         }
         dragRef.current = null;
@@ -585,12 +668,17 @@ export function PriceChart({
           latest.current.onLineDrag?.(drag.line, drag.price);
           applyRef.current();
         } else {
-          if (JSON.stringify(drag.original) !== JSON.stringify(drag.current)) latest.current.updateDrawings(ds => ds.map(d => d.id === drag.original.id ? drag.current : d));
+          if (JSON.stringify(drag.original) !== JSON.stringify(drag.current))
+            latest.current.updateDrawings((ds) =>
+              ds.map((d) => (d.id === drag.original.id ? drag.current : d)),
+            );
           setDragPreview(null);
         }
         setInteractive(true);
         suppressClickRef.current = true;
-        window.setTimeout(() => { suppressClickRef.current = false; }, 50);
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 50);
       };
       const onLeave = () => {
         if (!dragRef.current && !brushingRef.current) {
@@ -617,7 +705,7 @@ export function PriceChart({
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
-        chart.unsubscribeClick(onClick);
+        el.removeEventListener("click", onNativeClick);
         chart.unsubscribeCrosshairMove(onCross);
         chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
         resizeObserver.disconnect();
@@ -707,15 +795,21 @@ export function PriceChart({
   // Esc cancels the active tool; Ctrl/Cmd+Z undoes the last drawing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && (e.target.closest("input, textarea, select") || e.target.isContentEditable)) return;
-      if (e.key === "Escape") { setTool("pointer"); setSelectedId(null); }
-      if (e.key === "Delete" || e.key === "Backspace") commandsRef.current.deleteSelected();
       if (
-        (e.ctrlKey || e.metaKey) &&
-        ["z", "y"].includes(e.key.toLowerCase())
-      ) {
+        e.target instanceof HTMLElement &&
+        (e.target.closest("input, textarea, select") || e.target.isContentEditable)
+      )
+        return;
+      if (e.key === "Escape") {
+        setTool("pointer");
+        setSelectedId(null);
+      }
+      if (e.key === "Delete" || e.key === "Backspace") commandsRef.current.deleteSelected();
+      if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        commandsRef.current.historyAction(e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo");
+        commandsRef.current.historyAction(
+          e.shiftKey || e.key.toLowerCase() === "y" ? "redo" : "undo",
+        );
       }
     };
     window.addEventListener("keydown", onKey);
@@ -754,19 +848,22 @@ export function PriceChart({
       ? 64
       : Math.min(Math.max(48, lastPriceY - 15), Math.max(48, chartHeight - 50));
 
-  const selected = drawings.find(d => d.id === selectedId);
+  const selected = drawings.find((d) => d.id === selectedId);
 
   return (
     <div className="relative h-full w-full">
       <div
         ref={elRef}
-        className={cn("h-full w-full", (tool !== "pointer" || pick) && "cursor-crosshair touch-none")}
+        className={cn(
+          "h-full w-full",
+          (tool !== "pointer" || pick) && "cursor-crosshair touch-none",
+        )}
       />
       <DrawingLayer
         chart={chartRef.current}
         series={seriesRef.current}
         candles={candles}
-        drawings={hidden ? [] : drawings.map(d => dragPreview?.id === d.id ? dragPreview : d)}
+        drawings={hidden ? [] : drawings.map((d) => (dragPreview?.id === d.id ? dragPreview : d))}
         tool={tool}
         pending={pendingRef.current}
         hover={hoverRef.current}
@@ -783,28 +880,64 @@ export function PriceChart({
         svgRef={svgRef}
       />
       <DrawingToolbar
-        tool={tool} onTool={t => { setSelectedId(null); setHidden(false); setTool(t); }}
-        selected={selected} drawings={drawings} onSelect={id => { setSelectedId(id); setHidden(false); setTool("pointer"); }}
-        style={drawingStyle} onStyle={style => {
-          setDrawingStyle(style);
-          if (selectedId) updateDrawings(ds => ds.map(d => d.id === selectedId ? { ...d, style } : d));
+        tool={tool}
+        onTool={(t) => {
+          setSelectedId(null);
+          setHidden(false);
+          setTool(t);
         }}
-        magnet={magnet} onMagnet={() => setMagnet(v => !v)}
-        hidden={hidden} onHide={() => setHidden(v => !v)}
-        stay={stay} onStay={() => setStay(v => !v)}
-        locked={locked} onLock={() => setLocked(v => !v)}
-        onLockSelected={() => updateDrawings(ds => ds.map(d => d.id === selectedId ? { ...d, locked: !d.locked } : d))}
-        canUndo={historyCounts.undo > 0} canRedo={historyCounts.redo > 0}
-        onUndo={() => historyAction("undo")} onRedo={() => historyAction("redo")}
-        onDelete={deleteSelected} onClear={() => { updateDrawings(() => []); setSelectedId(null); }}
+        selected={selected}
+        drawings={drawings}
+        onSelect={(id) => {
+          setSelectedId(id);
+          setHidden(false);
+          setTool("pointer");
+        }}
+        style={drawingStyle}
+        onStyle={(style) => {
+          setDrawingStyle(style);
+          if (selectedId)
+            updateDrawings((ds) => ds.map((d) => (d.id === selectedId ? { ...d, style } : d)));
+        }}
+        magnet={magnet}
+        onMagnet={() => setMagnet((v) => !v)}
+        hidden={hidden}
+        onHide={() => setHidden((v) => !v)}
+        stay={stay}
+        onStay={() => setStay((v) => !v)}
+        locked={locked}
+        onLock={() => setLocked((v) => !v)}
+        onLockSelected={() =>
+          updateDrawings((ds) =>
+            ds.map((d) => (d.id === selectedId ? { ...d, locked: !d.locked } : d)),
+          )
+        }
+        canUndo={historyCounts.undo > 0}
+        canRedo={historyCounts.redo > 0}
+        onUndo={() => historyAction("undo")}
+        onRedo={() => historyAction("redo")}
+        onDelete={deleteSelected}
+        onClear={() => {
+          updateDrawings(() => []);
+          setSelectedId(null);
+        }}
         onDuplicate={() => {
           if (!selected) return;
-          const copy = { ...moveDrawing(selected, { time: timeframeMs(timeframe) / 1000, price: 0 }), id: uid(), locked: false };
-          updateDrawings(ds => [...ds, copy]); setSelectedId(copy.id);
+          const copy = {
+            ...moveDrawing(selected, { time: timeframeMs(timeframe) / 1000, price: 0 }),
+            id: uid(),
+            locked: false,
+          };
+          updateDrawings((ds) => [...ds, copy]);
+          setSelectedId(copy.id);
         }}
-        noteText={noteText} onNoteText={text => {
+        noteText={noteText}
+        onNoteText={(text) => {
           setNoteText(text);
-          if (selected?.type === "text") updateDrawings(ds => ds.map(d => d.id === selectedId && d.type === "text" ? { ...d, text } : d));
+          if (selected?.type === "text")
+            updateDrawings((ds) =>
+              ds.map((d) => (d.id === selectedId && d.type === "text" ? { ...d, text } : d)),
+            );
         }}
       />
       {lastBar && now > 0 && (
