@@ -126,7 +126,7 @@ export function DrawingToolbar(p: Props) {
       <div
         role="toolbar"
         aria-label="Drawing tools"
-        className="absolute left-1 top-2 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-0.5 overflow-y-auto rounded-md border bg-panel/95 p-0.5 shadow-md backdrop-blur"
+        className="no-scrollbar absolute left-1 top-2 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-0.5 overflow-y-auto rounded-md border bg-panel/95 p-0.5 shadow-md backdrop-blur"
       >
         <ToolButton
           label="Select drawings / pan"
@@ -254,7 +254,7 @@ export function DrawingToolbar(p: Props) {
         <div
           role="toolbar"
           aria-label="Drawing settings"
-          className="absolute left-12 top-2 z-10 flex max-w-[calc(100%-7rem)] items-center gap-1 overflow-x-auto rounded-md border bg-panel/95 px-1 py-0.5 shadow-md backdrop-blur"
+          className="no-scrollbar absolute left-12 top-2 z-10 flex max-w-[calc(100%-7rem)] items-center gap-1 overflow-x-auto rounded-md border bg-panel/95 px-1 py-0.5 shadow-md backdrop-blur"
         >
           {SWATCHES.map((s) => (
             <ToolButton

@@ -149,6 +149,38 @@
     border-color: var(--color-border);
   }
 
+  /* Native scrollbars follow the dark terminal palette instead of the browser's light default. */
+  :root {
+    color-scheme: dark;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--muted);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -171,6 +203,14 @@
   background-image: var(--gradient-gold);
   background-clip: text;
   color: transparent;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @utility bg-fade-left {
