@@ -17,6 +17,8 @@ import {
   Repeat2,
   Ruler,
   Square,
+  Save,
+  TrendingDown,
   Trash2,
   TrendingUp,
   Type,
@@ -42,6 +44,8 @@ import { cn } from "@/lib/utils";
 
 export const DRAWING_TOOLS = [
   { id: "trend", label: "Trend line", icon: TrendingUp, group: "Lines" },
+  { id: "long", label: "Long position", icon: TrendingUp, group: "Positions" },
+  { id: "short", label: "Short position", icon: TrendingDown, group: "Positions" },
   { id: "hline", label: "Horizontal line", icon: Minus, group: "Lines" },
   { id: "ray", label: "Ray", icon: ArrowRight, group: "Lines" },
   { id: "vline", label: "Vertical line", icon: MoveVertical, group: "Lines" },
@@ -80,6 +84,8 @@ interface Props {
   onDuplicate: () => void;
   noteText: string;
   onNoteText: (text: string) => void;
+  onSave: () => void;
+  saveStatus: "idle" | "saved" | "error";
 }
 
 const SWATCHES: { color: DrawingStyle["color"]; label: string; className: string }[] = [
@@ -120,7 +126,7 @@ export function DrawingToolbar(p: Props) {
       <div
         role="toolbar"
         aria-label="Drawing tools"
-        className="absolute left-1 top-2 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-0.5 rounded-md border bg-panel/95 p-0.5 shadow-md backdrop-blur"
+        className="absolute left-1 top-2 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-0.5 overflow-y-auto rounded-md border bg-panel/95 p-0.5 shadow-md backdrop-blur"
       >
         <ToolButton
           label="Select drawings / pan"
@@ -129,7 +135,14 @@ export function DrawingToolbar(p: Props) {
         >
           <MousePointer2 />
         </ToolButton>
-        {["Lines", "Fibonacci", "Shapes", "Annotations", "Measure"].map((group) => {
+        <ToolButton
+          label="Trend line"
+          active={p.tool === "trend"}
+          onClick={() => p.onTool("trend")}
+        >
+          <TrendingUp />
+        </ToolButton>
+        {["Lines", "Positions", "Fibonacci", "Shapes", "Annotations", "Measure"].map((group) => {
           const tools = DRAWING_TOOLS.filter((t) => t.group === group);
           const current = tools.find((t) => t.id === p.tool) ?? tools[0];
           if (!current) return null;
@@ -155,6 +168,19 @@ export function DrawingToolbar(p: Props) {
           );
         })}
         <div className="my-1 border-t" />
+        <ToolButton
+          label={
+            p.saveStatus === "saved"
+              ? "Drawings saved in this browser"
+              : p.saveStatus === "error"
+                ? "Save failed — try again"
+                : "Save drawings in this browser"
+          }
+          onClick={p.onSave}
+          active={p.saveStatus === "saved"}
+        >
+          <Save />
+        </ToolButton>
         <ToolButton
           label="Magnet: snap to candle OHLC"
           active={p.magnet}

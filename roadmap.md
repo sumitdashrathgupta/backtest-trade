@@ -6,4 +6,5 @@
 - [x] Trade tags + screenshots, tag breakdown in monthly review
 - [x] Expanded drawing toolbar + live/replay candle countdown
 - [x] TradingView-style drawing selection, handles, settings, magnet, lock/hide, undo/redo
+- [x] Trend-line shortcut, long/short position drawings, and explicit browser Save
 - [ ] Real spot gold price (needs price-provider key from user)

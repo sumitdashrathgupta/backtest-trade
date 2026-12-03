@@ -10,6 +10,7 @@ import type {
 } from "lightweight-charts";
 import { DrawingLayer } from "@/components/trading/DrawingLayer";
 import { DrawingToolbar } from "@/components/trading/DrawingToolbar";
+import { toast } from "sonner";
 import type { Candle } from "@/lib/market";
 import { barEndMs, timeframeMs, type Timeframe } from "@/lib/instruments";
 import {
@@ -143,6 +144,7 @@ export function PriceChart({
   });
   const historyRef = useRef<{ undo: Drawing[][]; redo: Drawing[][] }>({ undo: [], redo: [] });
   const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">("idle");
 
   // Drawings are scoped to a market, not a timeframe, so analysis survives timeframe changes.
   const scope = drawingsKey ? `aurum:drawings:${drawingsKey}` : `view:${viewKey}`;
@@ -174,11 +176,13 @@ export function PriceChart({
     }
     setDrawState({ scope, items });
     setSelectedId(null);
+    setSaveStatus("idle");
     historyRef.current = { undo: [], redo: [] };
     setHistoryCounts({ undo: 0, redo: 0 });
   }, [scope, drawingsKey]);
 
   const updateDrawings = (fn: (d: Drawing[]) => Drawing[]) => {
+    setSaveStatus("idle");
     setDrawState((s) => {
       const before = s.scope === scope ? s.items : [];
       const items = fn(before);
@@ -192,6 +196,7 @@ export function PriceChart({
   };
 
   const historyAction = (direction: "undo" | "redo") => {
+    setSaveStatus("idle");
     const h = historyRef.current;
     const next = h[direction].pop();
     if (!next) return;
@@ -888,6 +893,17 @@ export function PriceChart({
         }}
         selected={selected}
         drawings={drawings}
+        saveStatus={saveStatus}
+        onSave={() => {
+          try {
+            localStorage.setItem(scope, JSON.stringify(drawings));
+            setSaveStatus("saved");
+            toast.success("Drawings saved in this browser");
+          } catch {
+            setSaveStatus("error");
+            toast.error("Could not save drawings. Check your browser storage settings.");
+          }
+        }}
         onSelect={(id) => {
           setSelectedId(id);
           setHidden(false);

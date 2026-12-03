@@ -42,7 +42,7 @@ export function drawingAnchors(d: Drawing): ChartPoint[] {
   if (d.type === "hline" || d.type === "vline") return [];
   if (d.type === "text") return [d.at];
   if (d.type === "brush") return [];
-  if (d.type === "channel") return [d.a, d.b, d.c];
+  if (d.type === "channel" || d.type === "long" || d.type === "short") return [d.a, d.b, d.c];
   return [d.a, d.b];
 }
 
@@ -55,6 +55,41 @@ export function moveDrawing(d: Drawing, delta: ChartPoint, handle: number | null
   if (d.type === "vline") return { ...d, time: d.time + delta.time };
   if (d.type === "text") return { ...d, at: move(d.at, 0) };
   if (d.type === "brush") return { ...d, points: d.points.map((p, i) => move(p, i)) };
+  if (d.type === "long" || d.type === "short") {
+    if (handle == null) return { ...d, a: move(d.a, 0), b: move(d.b, 1), c: move(d.c, 2) };
+    const direction = d.type === "long" ? 1 : -1;
+    const epsilon = 0.000001;
+    if (handle === 0) {
+      const lower = Math.min(d.b.price, d.c.price) + epsilon;
+      const upper = Math.max(d.b.price, d.c.price) - epsilon;
+      return {
+        ...d,
+        a: { ...move(d.a, 0), price: Math.max(lower, Math.min(upper, d.a.price + delta.price)) },
+      };
+    }
+    const time = (handle === 1 ? d.b.time : d.c.time) + delta.time;
+    if (handle === 1)
+      return {
+        ...d,
+        b: {
+          time,
+          price:
+            d.a.price +
+            direction * Math.max(epsilon, direction * (d.b.price + delta.price - d.a.price)),
+        },
+        c: { ...d.c, time },
+      };
+    return {
+      ...d,
+      c: {
+        time,
+        price:
+          d.a.price -
+          direction * Math.max(epsilon, -direction * (d.c.price + delta.price - d.a.price)),
+      },
+      b: { ...d.b, time },
+    };
+  }
   if (d.type === "channel") return { ...d, a: move(d.a, 0), b: move(d.b, 1), c: move(d.c, 2) };
   return { ...d, a: move(d.a, 0), b: move(d.b, 1) };
 }
@@ -108,11 +143,12 @@ export function hitDrawing(
       : undefined;
   const b = points[1];
   if (!b) return undefined;
-  if (d.type === "rect" || d.type === "measure") {
+  if (d.type === "rect" || d.type === "measure" || d.type === "long" || d.type === "short") {
     const x1 = Math.min(a.x, b.x),
       x2 = Math.max(a.x, b.x);
-    const y1 = Math.min(a.y, b.y),
-      y2 = Math.max(a.y, b.y);
+    const c = points[2];
+    const y1 = Math.min(a.y, b.y, c?.y ?? a.y),
+      y2 = Math.max(a.y, b.y, c?.y ?? a.y);
     return p.x >= x1 - tolerance &&
       p.x <= x2 + tolerance &&
       p.y >= y1 - tolerance &&

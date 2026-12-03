@@ -1,7 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { createDrawing, formatCountdown, measureStats, requiredClicks } from "./drawings";
+import {
+  createDrawing,
+  formatCountdown,
+  measureStats,
+  positionDrawingStats,
+  requiredClicks,
+} from "./drawings";
 
 describe("drawing tools", () => {
+  it("creates a long position with a target above entry and a stop below", () => {
+    const d = createDrawing("long1", "long", [
+      { time: 100, price: 2000 },
+      { time: 200, price: 2020 },
+    ]);
+    expect(requiredClicks("long")).toBe(2);
+    expect(d).toMatchObject({
+      type: "long",
+      a: { price: 2000 },
+      b: { price: 2020 },
+      c: { price: 1980 },
+    });
+    if (!d || d.type !== "long") throw new Error("Missing long drawing");
+    expect(positionDrawingStats(d)).toEqual({ reward: 20, risk: 20, ratio: 1 });
+  });
+  it("creates a short position with a target below entry and a stop above", () => {
+    expect(
+      createDrawing("short1", "short", [
+        { time: 100, price: 2000 },
+        { time: 200, price: 2020 },
+      ]),
+    ).toMatchObject({ type: "short", b: { price: 1980 }, c: { price: 2020 } });
+    expect(requiredClicks("short")).toBe(2);
+  });
   it("uses one click for levels and notes, two for shapes, and three for channels", () => {
     expect(requiredClicks("hline")).toBe(1);
     expect(requiredClicks("rect")).toBe(2);

@@ -6,6 +6,8 @@ export interface ChartPoint {
 export type DrawingTool =
   | "pointer"
   | "trend"
+  | "long"
+  | "short"
   | "hline"
   | "ray"
   | "vline"
@@ -35,6 +37,7 @@ export type Drawing = (
       b: ChartPoint;
     }
   | { id: string; type: "channel"; a: ChartPoint; b: ChartPoint; c: ChartPoint }
+  | { id: string; type: "long" | "short"; a: ChartPoint; b: ChartPoint; c: ChartPoint }
   | { id: string; type: "brush"; points: ChartPoint[] }
   | { id: string; type: "text"; at: ChartPoint; text: string }
 ) & { style?: DrawingStyle; locked?: boolean };
@@ -43,7 +46,7 @@ export const FIB_RATIOS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;
 
 export function requiredClicks(tool: DrawingTool): number {
   if (tool === "channel") return 3;
-  if (["trend", "ray", "rect", "fib", "arrow", "measure"].includes(tool)) return 2;
+  if (["trend", "long", "short", "ray", "rect", "fib", "arrow", "measure"].includes(tool)) return 2;
   return 1;
 }
 
@@ -61,8 +64,26 @@ export function createDrawing(
   if (tool === "vline") return { id, type: "vline", time: a.time };
   if (tool === "text") return { id, type: "text", at: a, text: text.trim() || "Note" };
   if (!b) return null;
+  if (tool === "long" || tool === "short") {
+    const distance = Math.abs(b.price - a.price);
+    if (distance === 0) return null;
+    const direction = tool === "long" ? 1 : -1;
+    return {
+      id,
+      type: tool,
+      a,
+      b: { time: b.time, price: a.price + direction * distance },
+      c: { time: b.time, price: a.price - direction * distance },
+    };
+  }
   if (tool === "channel") return c ? { id, type: "channel", a, b, c } : null;
   return { id, type: tool, a, b };
+}
+
+export function positionDrawingStats(d: Extract<Drawing, { type: "long" | "short" }>) {
+  const reward = Math.abs(d.b.price - d.a.price);
+  const risk = Math.abs(d.c.price - d.a.price);
+  return { reward, risk, ratio: risk === 0 ? 0 : reward / risk };
 }
 
 /** Countdown display: mm:ss below an hour, hh:mm:ss below a day, then days + hh:mm:ss. */

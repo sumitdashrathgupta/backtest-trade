@@ -5,6 +5,7 @@ import {
   FIB_RATIOS,
   createDrawing,
   measureStats,
+  positionDrawingStats,
   type ChartPoint,
   type Drawing,
   type DrawingTool,
@@ -119,6 +120,68 @@ export function DrawingLayer(props: Props) {
     const a = xy(d.a);
     const b = xy(d.b);
     if (!a || !b) return null;
+
+    if (d.type === "long" || d.type === "short") {
+      const c = xy(d.c);
+      if (!c) return null;
+      const x = Math.min(a.x, b.x);
+      const w = Math.max(1, Math.abs(b.x - a.x));
+      const stats = positionDrawingStats(d);
+      const label = (y: number, text: string, fill: string) => (
+        <text
+          x={x + w / 2}
+          y={Math.max(14, Math.min(height - 32, y))}
+          textAnchor="middle"
+          fill={fill}
+          fontSize={10}
+          fontFamily="JetBrains Mono, monospace"
+        >
+          {text}
+        </text>
+      );
+      return (
+        <g>
+          <rect
+            x={x}
+            y={Math.min(a.y, b.y)}
+            width={w}
+            height={Math.abs(a.y - b.y)}
+            fill={props.palette.buy}
+            fillOpacity={0.2}
+            stroke={props.palette.buy}
+            strokeWidth={strokeWidth}
+            strokeDasharray={strokeDasharray}
+          />
+          <rect
+            x={x}
+            y={Math.min(a.y, c.y)}
+            width={w}
+            height={Math.abs(a.y - c.y)}
+            fill={props.palette.sell}
+            fillOpacity={0.2}
+            stroke={props.palette.sell}
+            strokeWidth={strokeWidth}
+            strokeDasharray={strokeDasharray}
+          />
+          {line({ x, y: a.y }, { x: x + w, y: a.y })}
+          {label(
+            b.y - 7,
+            `TP ${d.b.price.toFixed(digits)} · ${stats.reward.toFixed(digits)}`,
+            props.palette.buy,
+          )}
+          {label(
+            c.y + 15,
+            `SL ${d.c.price.toFixed(digits)} · ${stats.risk.toFixed(digits)}`,
+            props.palette.sell,
+          )}
+          {label(
+            a.y - 7,
+            `${d.type === "long" ? "Long" : "Short"} ${d.a.price.toFixed(digits)} · R:R ${stats.ratio.toFixed(2)}`,
+            props.palette.foreground,
+          )}
+        </g>
+      );
+    }
 
     if (d.type === "trend" || d.type === "arrow") return line(a, b, dash, d.type === "arrow");
     if (d.type === "ray") {
