@@ -10,6 +10,7 @@ import type {
 } from "lightweight-charts";
 import { DrawingLayer } from "@/components/trading/DrawingLayer";
 import { DrawingToolbar } from "@/components/trading/DrawingToolbar";
+import { SessionHighlight } from "@/components/trading/SessionHighlight";
 import { toast } from "sonner";
 import type { Candle } from "@/lib/market";
 import { barEndMs, timeframeMs, type Timeframe } from "@/lib/instruments";
@@ -50,6 +51,7 @@ interface Props {
   viewKey: string;
   timeframe: Timeframe;
   timeZone?: string;
+  highlightIndiaSession?: boolean;
   lines?: ChartLine[];
   markers?: ChartMarker[];
   digits?: number;
@@ -97,6 +99,7 @@ export function PriceChart({
   viewKey,
   timeframe,
   timeZone,
+  highlightIndiaSession = false,
   lines = [],
   markers,
   digits = 2,
@@ -895,6 +898,14 @@ export function PriceChart({
           (tool !== "pointer" || pick) && "cursor-crosshair touch-none",
         )}
       />
+      {highlightIndiaSession && ready && (
+        <SessionHighlight
+          chart={chartRef.current}
+          candles={candles}
+          timeframe={timeframe}
+          height={chartHeight}
+        />
+      )}
       <DrawingLayer
         chart={chartRef.current}
         series={seriesRef.current}

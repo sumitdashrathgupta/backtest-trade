@@ -102,6 +102,8 @@
   --sell-foreground: oklch(0.98 0.01 20);
   --chart-bg: oklch(0.17 0.008 75);
   --chart-grid: oklch(0.23 0.008 75);
+  --session-accent: oklch(0.8 0.13 175);
+  --session-highlight: color-mix(in oklab, var(--session-accent) 16%, transparent);
   --panel: oklch(0.175 0.008 75);
 
   /* Google sign-in button (dark theme per Google branding) */
@@ -137,6 +139,8 @@
   --color-sell: var(--sell);
   --color-sell-foreground: var(--sell-foreground);
   --color-panel: var(--panel);
+  --color-session-accent: var(--session-accent);
+  --color-session-highlight: var(--session-highlight);
   --color-primary-glow: var(--primary-glow);
   --color-google-bg: var(--google-bg);
   --color-google-border: var(--google-border);

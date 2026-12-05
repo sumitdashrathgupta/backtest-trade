@@ -643,8 +643,9 @@ function Backtest() {
         }
       />
       {session && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-panel px-3 py-2 text-xs">
-          <span className="text-primary">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-session-highlight px-3 py-2 text-xs">
+          <span className="flex items-center gap-2 text-session-accent">
+            <span className="h-2 w-2 rounded-full bg-session-accent" aria-hidden="true" />
             {session.option === "india-evening"
               ? "India session · 8:00 PM–11:00 PM IST"
               : "All day · India time (IST)"}
@@ -664,6 +665,7 @@ function Backtest() {
               viewKey={`${session.id}:${session.timeframe}`}
               timeframe={session.timeframe}
               timeZone={INDIA_TIME_ZONE}
+              highlightIndiaSession
               replayIntervalMs={(SPEEDS[speed] ?? SPEEDS[0])?.ms ?? 1000}
               playing={playing}
               lines={lines}

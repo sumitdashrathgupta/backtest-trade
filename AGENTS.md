@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- Session chart shading is a pointer-transparent presentation overlay projected through the chart time scale; it reuses session windows and never changes replay or trading rules.
 - India replay session windows and entry/reveal boundaries live in browser-safe pure functions in `src/lib/trading-session.ts` with tests, so timezone conversion never depends on the browser locale.
 - Drawing geometry and anchor editing live in browser-safe pure functions in `src/lib/drawing-geometry.ts`; both chart modes share the toolbar and renderer so editing stays consistent across timeframes.
 - Position drawings are analysis-only overlays with entry/target/stop anchors; they never create trades, and drawing Save uses the existing market-scoped browser storage.
