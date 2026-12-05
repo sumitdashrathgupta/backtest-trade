@@ -49,6 +49,7 @@ interface Props {
   /** Changing this resets the view (new symbol, timeframe or session). */
   viewKey: string;
   timeframe: Timeframe;
+  timeZone?: string;
   lines?: ChartLine[];
   markers?: ChartMarker[];
   digits?: number;
@@ -95,6 +96,7 @@ export function PriceChart({
   candles,
   viewKey,
   timeframe,
+  timeZone,
   lines = [],
   markers,
   digits = 2,
@@ -123,6 +125,35 @@ export function PriceChart({
   const prevRef = useRef<{ key: string; len: number; first: number | undefined } | null>(null);
   const readyRef = useRef(false);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!ready || !timeZone) return;
+    chartRef.current?.applyOptions({
+      localization: {
+        timeFormatter: (time: Time) =>
+          typeof time === "number"
+            ? new Date(time * 1000).toLocaleString("en-US", {
+                timeZone,
+                dateStyle: "medium",
+                timeStyle: "short",
+              })
+            : String(time),
+      },
+      timeScale: {
+        tickMarkFormatter: (time: Time, type: number) => {
+          if (typeof time !== "number") return null;
+          const options: Intl.DateTimeFormatOptions =
+            type === 0
+              ? { year: "numeric" }
+              : type === 1
+                ? { month: "short" }
+                : type === 2
+                  ? { day: "numeric", month: "short" }
+                  : { hour: "2-digit", minute: "2-digit", hour12: false };
+          return new Date(time * 1000).toLocaleString("en-GB", { ...options, timeZone });
+        },
+      },
+    });
+  }, [ready, timeZone]);
   const [overlayVersion, setOverlayVersion] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<Drawing | null>(null);

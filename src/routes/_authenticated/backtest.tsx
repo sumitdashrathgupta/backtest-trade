@@ -5,17 +5,61 @@ import { toast } from "sonner";
 import { FastForward, Pause, Play, SkipForward, Square } from "lucide-react";
 import { PriceChart, type ChartLine, type ChartMarker } from "@/components/trading/PriceChart";
 import { OrderPanel, useOrderTicket, type OrderRequest } from "@/components/trading/OrderPanel";
-import { ClosedTable, PositionsTable, type ClosedView, type PositionView } from "@/components/trading/PositionsTable";
+import {
+  ClosedTable,
+  PositionsTable,
+  type ClosedView,
+  type PositionView,
+} from "@/components/trading/PositionsTable";
 import { StatTile, toneOf } from "@/components/trading/StatTile";
 import { SymbolBar } from "@/components/trading/SymbolBar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  canEnterSession,
+  canRevealSessionBar,
+  formatIndiaTime,
+  INDIA_TIME_ZONE,
+  replaySessionWindow,
+  type TradingSessionOption,
+} from "@/lib/trading-session";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { INSTRUMENTS, TIMEFRAMES, barEndMs, formatMoney, type Symbol, type Timeframe } from "@/lib/instruments";
+import {
+  INSTRUMENTS,
+  TIMEFRAMES,
+  barEndMs,
+  formatMoney,
+  type Symbol,
+  type Timeframe,
+} from "@/lib/instruments";
 import { fetchCandles, type Candle } from "@/lib/market";
-import { calcPnl, dayKey, levelError, mergeCandles, partialSourceTf, resolveBar, snapToBar, splitAtClock, summarize, type CloseReason, type SimPosition } from "@/lib/trading";
-import { profileQuery, recentClosedQuery, saveClosedTrade, uploadTradeScreenshot } from "@/lib/trades-api";
+import {
+  calcPnl,
+  dayKey,
+  levelError,
+  mergeCandles,
+  partialSourceTf,
+  resolveBar,
+  snapToBar,
+  splitAtClock,
+  summarize,
+  type CloseReason,
+  type SimPosition,
+} from "@/lib/trading";
+import {
+  profileQuery,
+  recentClosedQuery,
+  saveClosedTrade,
+  uploadTradeScreenshot,
+} from "@/lib/trades-api";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/backtest")({
@@ -28,9 +72,15 @@ export const Route = createFileRoute("/_authenticated/backtest")({
   head: () => ({
     meta: [
       { title: "Backtest — Aurum Terminal" },
-      { name: "description", content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy." },
+      {
+        name: "description",
+        content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",
+      },
       { property: "og:title", content: "Backtest — Aurum Terminal" },
-      { property: "og:description", content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy." },
+      {
+        property: "og:description",
+        content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -69,6 +119,8 @@ type Shot = Promise<Blob | null> | null;
 interface Session {
   id: string;
   symbol: Symbol;
+  option: TradingSessionOption;
+  endMs: number | null;
   /** Current chart timeframe; can change mid-replay. */
   timeframe: Timeframe;
 }
@@ -90,6 +142,7 @@ function Backtest() {
   const [symbol, setSymbol] = useState<Symbol>("XAUUSD");
   const [timeframe, setTimeframe] = useState<Timeframe>("15m");
   const [startDate, setStartDate] = useState(defaultStartDate);
+  const [sessionOption, setSessionOption] = useState<TradingSessionOption>("india-evening");
   const [loading, setLoading] = useState(false);
 
   // Replay
@@ -109,7 +162,12 @@ function Backtest() {
   /** Chart picture now, or after the next paint so a just-revealed candle is included. */
   const capture = (afterPaint: boolean): Shot =>
     afterPaint
-      ? new Promise((r) => setTimeout(() => void (captureRef.current?.() ?? Promise.resolve(null)).then(r, () => r(null)), 80))
+      ? new Promise((r) =>
+          setTimeout(
+            () => void (captureRef.current?.() ?? Promise.resolve(null)).then(r, () => r(null)),
+            80,
+          ),
+        )
       : (captureRef.current?.().catch(() => null) ?? null);
 
   const state = useRef({ bars, cursor, positions, session });
@@ -139,31 +197,41 @@ function Backtest() {
         }
         return shots;
       })()
-        .then((screenshots) => saveClosedTrade({
-        id: r.id,
-        tags: r.tags,
-        screenshots,
-        mode: "backtest",
-        symbol: s.symbol,
-        timeframe: r.timeframe,
-        side: r.side,
-        lots: r.lots,
-        entry_price: r.entry_price,
-        stop_loss: r.stop_loss,
-        take_profit: r.take_profit,
-        entry_time: toIso(r.entryTime),
-        exit_price: r.exit_price,
-        exit_time: toIso(r.exitTime),
-        pnl: r.pnl,
-        close_reason: (r.close_reason ?? "manual") as CloseReason,
-        session_id: s.id,
-      }))
+        .then((screenshots) =>
+          saveClosedTrade({
+            id: r.id,
+            tags: r.tags,
+            screenshots,
+            mode: "backtest",
+            symbol: s.symbol,
+            timeframe: r.timeframe,
+            side: r.side,
+            lots: r.lots,
+            entry_price: r.entry_price,
+            stop_loss: r.stop_loss,
+            take_profit: r.take_profit,
+            entry_time: toIso(r.entryTime),
+            exit_price: r.exit_price,
+            exit_time: toIso(r.exitTime),
+            pnl: r.pnl,
+            close_reason: (r.close_reason ?? "manual") as CloseReason,
+            session_id: s.id,
+          }),
+        )
         .then(() => qc.invalidateQueries({ queryKey: ["trades"] }))
-        .catch((e) => toast.error(e instanceof Error ? e.message : "Could not save backtest trade"));
+        .catch((e) =>
+          toast.error(e instanceof Error ? e.message : "Could not save backtest trade"),
+        );
     }
   };
 
-  const toClosed = (p: BtPosition, exitPrice: number, exitTime: number, reason: CloseReason, pnl: number): BtClosed => ({
+  const toClosed = (
+    p: BtPosition,
+    exitPrice: number,
+    exitTime: number,
+    reason: CloseReason,
+    pnl: number,
+  ): BtClosed => ({
     id: p.id,
     symbol: p.symbol,
     side: p.side,
@@ -215,6 +283,15 @@ function Backtest() {
     }
     const bar = all[st.cursor];
     if (!bar) return;
+    if (!canRevealSessionBar(st.session.timeframe, bar.time, st.session.endMs)) {
+      setPlaying(false);
+      toast.info(
+        clockRef.current >= (st.session.endMs ?? Infinity)
+          ? "India session finished at 11:00 PM IST"
+          : "Choose a smaller timeframe to replay up to 11:00 PM IST",
+      );
+      return;
+    }
     let nextCursor = st.cursor + 1;
     // The last shown candle was a still-forming larger candle rebuilt after a timeframe switch: replace it with the full one.
     if (all[st.cursor - 1]?.time === bar.time) {
@@ -226,9 +303,15 @@ function Backtest() {
     clockRef.current = Math.max(clockRef.current, barEndMs(st.session.timeframe, bar.time));
     state.current.cursor = nextCursor;
     setCursor(nextCursor);
+    if (st.session.endMs != null && clockRef.current >= st.session.endMs) {
+      setPlaying(false);
+      toast.info("India session finished at 11:00 PM IST");
+    }
     const { open, closed: hits } = resolveBar(st.positions, bar);
     if (hits.length) {
-      const rows = hits.map((h) => toClosed(h.position, h.price, bar.time, h.reason, h.pnl));
+      const rows = hits.map((h) =>
+        toClosed(h.position, h.price, clockRef.current / 1000, h.reason, h.pnl),
+      );
       state.current.positions = open;
       setPositions(open);
       setClosed((prev) => [...rows.reverse(), ...prev]);
@@ -245,12 +328,12 @@ function Backtest() {
 
   useEffect(() => {
     if (!playing) return;
-    const id = setInterval(() => void stepRef.current(), SPEEDS[speed]!.ms);
+    const id = setInterval(() => void stepRef.current(), (SPEEDS[speed] ?? SPEEDS[0])?.ms ?? 1000);
     return () => clearInterval(id);
   }, [playing, speed]);
 
   const start = async () => {
-    const startMs = new Date(`${startDate}T00:00:00`).getTime();
+    const { startMs, endMs } = replaySessionWindow(startDate, sessionOption);
     if (!Number.isFinite(startMs) || startMs >= Date.now()) {
       toast.error("Pick a start date in the past");
       return;
@@ -265,15 +348,30 @@ function Backtest() {
         toast.error("No price data from that date. Try a more recent date.");
         return;
       }
-      const all = [...history, ...future];
+      const { shown, upcoming } = splitAtClock(history, timeframe, startMs);
+      const forming = upcoming.find((b) => b.time * 1000 < startMs);
+      if (forming) {
+        const src = partialSourceTf(timeframe, forming.time * 1000, startMs);
+        const parts = src
+          ? await fetchCandles(symbol, src, {
+              startTime: forming.time * 1000,
+              endTime: startMs - 1,
+              limit: 1000,
+            })
+          : [];
+        const partial = mergeCandles(parts, forming.time);
+        if (partial) shown.push(partial);
+      }
+      const seen = new Set(upcoming.map((b) => b.time));
+      const all = [...shown, ...upcoming, ...future.filter((b) => !seen.has(b.time))];
       clockRef.current = startMs;
       setBars(all);
-      setCursor(Math.max(1, history.length));
+      setCursor(shown.length);
       setPositions([]);
       setClosed([]);
       setEndOfData(false);
       setPlaying(false);
-      setSession({ id: crypto.randomUUID(), symbol, timeframe });
+      setSession({ id: crypto.randomUUID(), symbol, timeframe, option: sessionOption, endMs });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not load chart history");
     } finally {
@@ -308,7 +406,13 @@ function Backtest() {
       const forming = upcoming.find((b) => b.time * 1000 < clock);
       if (forming) {
         const src = partialSourceTf(tf, forming.time * 1000, clock);
-        const parts = src ? await fetchCandles(s.symbol, src, { startTime: forming.time * 1000, endTime: clock - 1, limit: 1000 }) : [];
+        const parts = src
+          ? await fetchCandles(s.symbol, src, {
+              startTime: forming.time * 1000,
+              endTime: clock - 1,
+              limit: 1000,
+            })
+          : [];
         const partial = mergeCandles(parts, forming.time);
         if (partial) shown.push(partial);
       }
@@ -339,7 +443,7 @@ function Backtest() {
     const p = positions.find((x) => x.id === id);
     if (!p || !current || !session) return;
     const pnl = calcPnl(p.symbol, p.side, p.entryPrice, current.close, p.lots);
-    const row = toClosed(p, current.close, current.time, "manual", pnl);
+    const row = toClosed(p, current.close, clockRef.current / 1000, "manual", pnl);
     const rest = positions.filter((x) => x.id !== id);
     state.current.positions = rest;
     setPositions(rest);
@@ -351,13 +455,17 @@ function Backtest() {
     setPlaying(false);
     if (session && current && positions.length) {
       const rows = positions.map((p) =>
-        toClosed(p, current.close, current.time, "manual", calcPnl(p.symbol, p.side, p.entryPrice, current.close, p.lots)),
+        toClosed(
+          p,
+          current.close,
+          clockRef.current / 1000,
+          "manual",
+          calcPnl(p.symbol, p.side, p.entryPrice, current.close, p.lots),
+        ),
       );
       persist(session, rows, capture(false));
     }
-    const s = summarize(
-      closed.map((c) => ({ pnl: c.pnl, closed_at: c.exit_time ?? "" })),
-    );
+    const s = summarize(closed.map((c) => ({ pnl: c.pnl, closed_at: c.exit_time ?? "" })));
     toast.success(`Session ended · ${s.count + positions.length} trades saved to your review`);
     setSession(null);
     clockRef.current = 0;
@@ -369,6 +477,8 @@ function Backtest() {
 
   const placeOrder = async (o: OrderRequest) => {
     if (!current || !session) throw new Error("Start a replay first");
+    if (!canEnterSession(clockRef.current, session.endMs))
+      throw new Error("India session finished at 11:00 PM IST");
     const p: BtPosition = {
       id: crypto.randomUUID(),
       symbol: session.symbol,
@@ -377,7 +487,7 @@ function Backtest() {
       entryPrice: current.close,
       stopLoss: o.stopLoss,
       takeProfit: o.takeProfit,
-      entryTime: current.time,
+      entryTime: clockRef.current / 1000,
       timeframe: session.timeframe,
       tags: o.tags,
       entryShot: Promise.resolve(null),
@@ -398,7 +508,9 @@ function Backtest() {
     const err = levelError(p.side, line.kind, level, price);
     if (err) return void toast.error(err);
     const next = positions.map((x) =>
-      x.id === p.id ? { ...x, ...(line.kind === "sl" ? { stopLoss: level } : { takeProfit: level }) } : x,
+      x.id === p.id
+        ? { ...x, ...(line.kind === "sl" ? { stopLoss: level } : { takeProfit: level }) }
+        : x,
     );
     state.current.positions = next;
     setPositions(next);
@@ -406,18 +518,27 @@ function Backtest() {
 
   // Account figures for this session
   const realized = closed.reduce((s, c) => s + c.pnl, 0);
-  const floating = price == null ? 0 : positions.reduce((s, p) => s + calcPnl(p.symbol, p.side, p.entryPrice, price, p.lots), 0);
+  const floating =
+    price == null
+      ? 0
+      : positions.reduce((s, p) => s + calcPnl(p.symbol, p.side, p.entryPrice, price, p.lots), 0);
   const balance = Number(profile.starting_balance) + realized;
   const stats = summarize(closed.map((c) => ({ pnl: c.pnl, closed_at: c.exit_time ?? "" })));
 
   const lines: ChartLine[] = useMemo(
     () =>
-      positions.flatMap((p) => {
-        const out: ChartLine[] = [{ price: p.entryPrice, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` }];
-        if (p.stopLoss != null) out.push({ price: p.stopLoss, kind: "sl", title: "SL", positionId: p.id });
-        if (p.takeProfit != null) out.push({ price: p.takeProfit, kind: "tp", title: "TP", positionId: p.id });
-        return out;
-      }).concat(ticket.previewLines),
+      positions
+        .flatMap((p) => {
+          const out: ChartLine[] = [
+            { price: p.entryPrice, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` },
+          ];
+          if (p.stopLoss != null)
+            out.push({ price: p.stopLoss, kind: "sl", title: "SL", positionId: p.id });
+          if (p.takeProfit != null)
+            out.push({ price: p.takeProfit, kind: "tp", title: "TP", positionId: p.id });
+          return out;
+        })
+        .concat(ticket.previewLines),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [positions, ticket.sl, ticket.tp],
   );
@@ -462,9 +583,8 @@ function Backtest() {
     exit_time: t.exit_time,
   }));
 
-  const replayTime = current
-    ? new Date(current.time * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
-    : null;
+  const replayTime = session ? `${formatIndiaTime(clockRef.current)} IST` : null;
+  const sessionFinished = session != null && !canEnterSession(clockRef.current, session.endMs);
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col">
@@ -476,11 +596,25 @@ function Backtest() {
         right={
           session && (
             <div className="flex items-center gap-2">
-              <span className="num hidden text-xs text-muted-foreground md:inline">{replayTime}</span>
-              <Button size="sm" variant="secondary" onClick={() => setPlaying((p) => !p)} disabled={endOfData || switching} aria-label={playing ? "Pause" : "Play"}>
+              <span className="num hidden text-xs text-muted-foreground md:inline">
+                {replayTime}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setPlaying((p) => !p)}
+                disabled={endOfData || switching || sessionFinished}
+                aria-label={playing ? "Pause" : "Play"}
+              >
                 {playing ? <Pause /> : <Play />} {playing ? "Pause" : "Play"}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => void step()} disabled={playing || endOfData || switching} aria-label="Next candle">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void step()}
+                disabled={playing || endOfData || switching || sessionFinished}
+                aria-label="Next candle"
+              >
                 <SkipForward /> Next
               </Button>
               <div className="flex items-center rounded-md border p-0.5">
@@ -492,7 +626,9 @@ function Backtest() {
                     onClick={() => setSpeed(i)}
                     className={cn(
                       "num rounded px-1.5 py-1 text-xs transition-colors",
-                      i === speed ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                      i === speed
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {s.label}
@@ -506,6 +642,19 @@ function Backtest() {
           )
         }
       />
+      {session && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-panel px-3 py-2 text-xs">
+          <span className="text-primary">
+            {session.option === "india-evening"
+              ? "India session · 8:00 PM–11:00 PM IST"
+              : "All day · India time (IST)"}
+          </span>
+          <span className="num text-muted-foreground">
+            {replayTime}
+            {sessionFinished ? " · Session finished" : ""}
+          </span>
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1fr_320px]">
         <div className="relative min-h-[360px]">
@@ -514,7 +663,8 @@ function Backtest() {
               candles={visible}
               viewKey={`${session.id}:${session.timeframe}`}
               timeframe={session.timeframe}
-              replayIntervalMs={SPEEDS[speed]!.ms}
+              timeZone={INDIA_TIME_ZONE}
+              replayIntervalMs={(SPEEDS[speed] ?? SPEEDS[0])?.ms ?? 1000}
               playing={playing}
               lines={lines}
               markers={markers}
@@ -531,18 +681,62 @@ function Backtest() {
                 <div>
                   <h1 className="text-xl font-semibold">Start a replay</h1>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Choose a market and timeframe above, then pick the day to start from. Candles reveal one at a time, you can switch timeframe at any point without seeing the future, and every trade is saved to your monthly review.
+                    Choose a market and timeframe above, then pick the day to start from. Candles
+                    reveal one at a time, you can switch timeframe at any point without seeing the
+                    future, and every trade is saved to your monthly review.
                   </p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="start" className="text-xs uppercase tracking-wider text-muted-foreground">Start date</Label>
-                  <Input id="start" type="date" value={startDate} max={dayKey(new Date())} onChange={(e) => setStartDate(e.target.value)} className="num" />
+                  <Label
+                    htmlFor="start"
+                    className="text-xs uppercase tracking-wider text-muted-foreground"
+                  >
+                    Start date
+                  </Label>
+                  <Input
+                    id="start"
+                    type="date"
+                    value={startDate}
+                    max={dayKey(new Date())}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="num"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label
+                    htmlFor="trading-session"
+                    className="text-xs uppercase tracking-wider text-muted-foreground"
+                  >
+                    Trading session (IST)
+                  </Label>
+                  <Select
+                    value={sessionOption}
+                    onValueChange={(v) => {
+                      if (v === "india-evening" || v === "all-day") setSessionOption(v);
+                    }}
+                  >
+                    <SelectTrigger id="trading-session">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="india-evening">India · 8:00 PM–11:00 PM</SelectItem>
+                      <SelectItem value="all-day">All day</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">Market</span>
-                  <span className="font-medium">{symbol} · {TIMEFRAMES.find((t) => t.value === timeframe)?.title}</span>
+                  <span className="font-medium">
+                    {symbol} · {TIMEFRAMES.find((t) => t.value === timeframe)?.title}
+                  </span>
                 </div>
-                <Button variant="hero" size="lg" className="w-full" onClick={start} disabled={loading}>
+                <Button
+                  variant="hero"
+                  size="lg"
+                  className="w-full"
+                  onClick={start}
+                  disabled={loading}
+                >
                   <Play /> {loading ? "Loading candles…" : "Start replay"}
                 </Button>
               </div>
@@ -554,14 +748,30 @@ function Backtest() {
           <div className="grid grid-cols-2 gap-2">
             <StatTile label="Balance" value={formatMoney(balance)} />
             <StatTile label="Equity" value={formatMoney(balance + floating)} />
-            <StatTile label="Floating P&L" value={formatMoney(floating, true)} tone={toneOf(floating)} />
-            <StatTile label="Session P&L" value={formatMoney(realized, true)} tone={toneOf(realized)} />
+            <StatTile
+              label="Floating P&L"
+              value={formatMoney(floating, true)}
+              tone={toneOf(floating)}
+            />
+            <StatTile
+              label="Session P&L"
+              value={formatMoney(realized, true)}
+              tone={toneOf(realized)}
+            />
             <StatTile label="Trades" value={stats.count} />
             <StatTile label="Win rate" value={stats.count ? `${stats.winRate.toFixed(0)}%` : "—"} />
           </div>
-          <OrderPanel symbol={activeSymbol} price={session ? price : null} balance={balance} ticket={ticket} disabled={!session} onSubmit={placeOrder} />
+          <OrderPanel
+            symbol={activeSymbol}
+            price={session ? price : null}
+            balance={balance}
+            ticket={ticket}
+            disabled={!session || sessionFinished}
+            onSubmit={placeOrder}
+          />
           <p className="text-xs text-muted-foreground">
-            Orders fill at the close of the current candle. If a candle touches both stop loss and take profit, the stop loss counts first.
+            Orders fill at the close of the current candle. If a candle touches both stop loss and
+            take profit, the stop loss counts first.
           </p>
         </aside>
       </div>
@@ -578,7 +788,10 @@ function Backtest() {
           <TabsContent value="open" className="mt-0">
             <PositionsTable
               positions={positionViews}
-              prices={{ XAUUSD: activeSymbol === "XAUUSD" ? price : null, BTCUSD: activeSymbol === "BTCUSD" ? price : null }}
+              prices={{
+                XAUUSD: activeSymbol === "XAUUSD" ? price : null,
+                BTCUSD: activeSymbol === "BTCUSD" ? price : null,
+              }}
               closing={new Set()}
               onClose={closePosition}
             />

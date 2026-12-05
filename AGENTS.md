@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- India replay session windows and entry/reveal boundaries live in browser-safe pure functions in `src/lib/trading-session.ts` with tests, so timezone conversion never depends on the browser locale.
 - Drawing geometry and anchor editing live in browser-safe pure functions in `src/lib/drawing-geometry.ts`; both chart modes share the toolbar and renderer so editing stays consistent across timeframes.
 - Position drawings are analysis-only overlays with entry/target/stop anchors; they never create trades, and drawing Save uses the existing market-scoped browser storage.
 - Trading math (P&L, SL/TP exits, risk sizing, summaries) lives in `src/lib/trading.ts` as pure functions with tests in `src/lib/trading.test.ts`; pages only call it, so the numbers stay consistent everywhere.
