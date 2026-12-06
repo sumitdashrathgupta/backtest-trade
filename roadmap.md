@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Add chart full-screen and exit controls in demo and backtest
 - [x] Refresh the trading logo and terminal colors
 - [x] Replace Aurum.Terminal name with TradeScope
 

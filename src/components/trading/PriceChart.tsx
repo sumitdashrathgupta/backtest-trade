@@ -12,6 +12,8 @@ import { DrawingLayer } from "@/components/trading/DrawingLayer";
 import { DrawingToolbar } from "@/components/trading/DrawingToolbar";
 import { SessionHighlight } from "@/components/trading/SessionHighlight";
 import { toast } from "sonner";
+import { Maximize, Minimize } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { Candle } from "@/lib/market";
 import { barEndMs, timeframeMs, type Timeframe } from "@/lib/instruments";
 import {
@@ -111,6 +113,53 @@ export function PriceChart({
   replayIntervalMs,
   playing = false,
 }: Props) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const isFullScreen = fullScreen || expanded;
+
+  useEffect(() => {
+    const sync = () => setFullScreen(document.fullscreenElement === frameRef.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, [expanded]);
+
+  const toggleFullScreen = async () => {
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    if (document.fullscreenElement === frameRef.current) {
+      await document.exitFullscreen().catch(() => toast.error("Could not exit full screen"));
+      return;
+    }
+    const frame = frameRef.current;
+    if (!frame) return;
+    try {
+      if (!document.fullscreenEnabled || !frame.requestFullscreen) {
+        setExpanded(true);
+        return;
+      }
+      await frame.requestFullscreen();
+    } catch {
+      setExpanded(true);
+    }
+  };
+
   const elRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const lwRef = useRef<LW | null>(null);
@@ -890,7 +939,10 @@ export function PriceChart({
   const selected = drawings.find((d) => d.id === selectedId);
 
   return (
-    <div className="relative h-full w-full">
+    <div
+      ref={frameRef}
+      className={cn("relative h-full w-full bg-background", expanded && "fixed inset-0 z-[100] h-dvh w-screen")}
+    >
       <div
         ref={elRef}
         className={cn(
@@ -898,6 +950,16 @@ export function PriceChart({
           (tool !== "pointer" || pick) && "cursor-crosshair touch-none",
         )}
       />
+      <Button
+        variant="outline"
+        size="icon"
+        className="absolute right-20 top-2 z-[25] h-8 w-8 bg-panel"
+        aria-label={isFullScreen ? "Exit full screen" : "Full screen chart"}
+        title={isFullScreen ? "Exit full screen" : "Full screen chart"}
+        onClick={() => void toggleFullScreen()}
+      >
+        {isFullScreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+      </Button>
       {highlightIndiaSession && ready && (
         <SessionHighlight
           chart={chartRef.current}

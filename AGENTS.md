@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- Chart full screen lives in the shared PriceChart wrapper and falls back to a viewport overlay when browser full screen is unavailable, so both trading modes preserve their chart state.
 - Session chart shading is a pointer-transparent presentation overlay projected through the chart time scale; it reuses session windows and never changes replay or trading rules.
 - India replay session windows and entry/reveal boundaries live in browser-safe pure functions in `src/lib/trading-session.ts` with tests, so timezone conversion never depends on the browser locale.
 - Drawing geometry and anchor editing live in browser-safe pure functions in `src/lib/drawing-geometry.ts`; both chart modes share the toolbar and renderer so editing stays consistent across timeframes.
