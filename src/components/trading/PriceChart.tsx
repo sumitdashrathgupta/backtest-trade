@@ -941,12 +941,15 @@ export function PriceChart({
   return (
     <div
       ref={frameRef}
-      className={cn("relative h-full w-full bg-background", expanded && "fixed inset-0 z-[100] h-dvh w-screen")}
+      className={cn(
+        "relative h-full w-full min-w-0 overflow-hidden bg-background [contain:inline-size]",
+        expanded && "fixed inset-0 z-[100] h-dvh w-screen",
+      )}
     >
       <div
         ref={elRef}
         className={cn(
-          "h-full w-full",
+          "h-full w-full min-w-0 overflow-hidden",
           (tool !== "pointer" || pick) && "cursor-crosshair touch-none",
         )}
       />
