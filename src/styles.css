@@ -74,60 +74,60 @@
 
 :root {
   --radius: 0.5rem;
-  /* Terminal palette: warm graphite with bullion gold */
-  --background: oklch(0.155 0.008 75);
-  --foreground: oklch(0.94 0.012 85);
-  --card: oklch(0.195 0.009 75);
-  --card-foreground: oklch(0.94 0.012 85);
-  --popover: oklch(0.21 0.01 75);
-  --popover-foreground: oklch(0.94 0.012 85);
-  --primary: oklch(0.82 0.135 82);
-  --primary-foreground: oklch(0.18 0.02 75);
-  --primary-glow: oklch(0.88 0.12 92);
-  --secondary: oklch(0.25 0.01 75);
-  --secondary-foreground: oklch(0.92 0.012 85);
-  --muted: oklch(0.23 0.008 75);
-  --muted-foreground: oklch(0.66 0.015 80);
-  --accent: oklch(0.28 0.02 80);
-  --accent-foreground: oklch(0.95 0.02 85);
+  /* Neutral carbon surfaces, mint actions, coral losses, and gold market accents. */
+  --background: oklch(0.145 0.003 160);
+  --foreground: oklch(0.95 0.004 160);
+  --card: oklch(0.195 0.004 160);
+  --card-foreground: oklch(0.95 0.004 160);
+  --popover: oklch(0.215 0.004 160);
+  --popover-foreground: oklch(0.95 0.004 160);
+  --primary: oklch(0.8 0.145 165);
+  --primary-foreground: oklch(0.18 0.025 165);
+  --primary-glow: oklch(0.88 0.1 165);
+  --secondary: oklch(0.25 0.004 160);
+  --secondary-foreground: oklch(0.93 0.004 160);
+  --muted: oklch(0.23 0.003 160);
+  --muted-foreground: oklch(0.7 0.008 160);
+  --accent: oklch(0.29 0.012 165);
+  --accent-foreground: oklch(0.95 0.004 160);
   --destructive: oklch(0.64 0.2 25);
   --destructive-foreground: oklch(0.98 0.005 85);
-  --border: oklch(0.29 0.01 75);
-  --input: oklch(0.31 0.01 75);
-  --ring: oklch(0.82 0.135 82);
+  --border: oklch(0.3 0.004 160);
+  --input: oklch(0.34 0.004 160);
+  --ring: oklch(0.8 0.145 165);
 
   --buy: oklch(0.74 0.16 158);
   --buy-foreground: oklch(0.16 0.03 160);
   --sell: oklch(0.66 0.2 22);
   --sell-foreground: oklch(0.98 0.01 20);
-  --chart-bg: oklch(0.17 0.008 75);
-  --chart-grid: oklch(0.23 0.008 75);
+  --chart-bg: oklch(0.165 0.003 160);
+  --chart-grid: oklch(0.235 0.003 160);
   --session-accent: oklch(0.8 0.13 175);
   --session-highlight: color-mix(in oklab, var(--session-accent) 16%, transparent);
-  --panel: oklch(0.175 0.008 75);
+  --panel: oklch(0.175 0.003 160);
 
   /* Google sign-in button (dark theme per Google branding) */
   --google-bg: #131314;
   --google-border: #8e918f;
   --google-fg: #e3e3e3;
 
-  --gradient-gold: linear-gradient(135deg, var(--primary), var(--primary-glow));
+  --gradient-gold: linear-gradient(135deg, var(--chart-1), var(--chart-5));
   --gradient-fade: linear-gradient(90deg, var(--background) 30%, color-mix(in oklab, var(--background) 40%, transparent) 70%, transparent);
-  --shadow-gold: 0 10px 40px -12px color-mix(in oklab, var(--primary) 45%, transparent);
+  --shadow-gold: 0 12px 40px -18px color-mix(in oklab, var(--primary) 20%, transparent);
 
   --chart-1: oklch(0.82 0.135 82);
   --chart-2: oklch(0.74 0.16 158);
   --chart-3: oklch(0.66 0.2 22);
   --chart-4: oklch(0.7 0.1 230);
   --chart-5: oklch(0.75 0.12 55);
-  --sidebar: oklch(0.175 0.008 75);
-  --sidebar-foreground: oklch(0.94 0.012 85);
-  --sidebar-primary: oklch(0.82 0.135 82);
-  --sidebar-primary-foreground: oklch(0.18 0.02 75);
-  --sidebar-accent: oklch(0.25 0.01 75);
-  --sidebar-accent-foreground: oklch(0.94 0.012 85);
-  --sidebar-border: oklch(0.29 0.01 75);
-  --sidebar-ring: oklch(0.82 0.135 82);
+  --sidebar: var(--panel);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -194,7 +194,7 @@
 
   h1, h2, h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
   }
 }
 

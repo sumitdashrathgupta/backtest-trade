@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <style>:root { --brand-surface: oklch(0.145 0.003 160); --brand-accent: oklch(0.8 0.145 165); } .surface { fill: var(--brand-surface); } .accent { stroke: var(--brand-accent); } .candles { fill: var(--brand-accent); }</style>
+  <path d="M18 2 33 10.5v15L18 34 3 25.5v-15Z" class="surface accent" stroke-width="1.5"/>
+  <path d="M11 19v8m7-17v15m7-19v15" class="accent" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M8.5 20h5v4h-5zm7-6h5v7h-5zm7-4h5v7h-5z" class="candles"/>
+</svg>

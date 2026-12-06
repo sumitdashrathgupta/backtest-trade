@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Refresh the trading logo and terminal colors
+- [ ] Replace Aurum.Terminal name (waiting for the user's new name)
+
 - [x] India evening replay session selector and IST clock, 8:00 PM–11:00 PM
 
 - [x] Set / drag SL and TP directly on the chart (terminal + backtest)
