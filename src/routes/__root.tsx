@@ -83,9 +83,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Aurum Terminal — Demo trading & backtesting for Gold and Bitcoin" },
+      { title: "TradeScope — Demo trading & backtesting for Gold and Bitcoin" },
       { name: "description", content: "Practice XAUUSD and BTC with live prices, replay past charts, and review every trade month by month." },
-      { property: "og:title", content: "Aurum Terminal" },
+      { property: "og:title", content: "TradeScope" },
       { property: "og:description", content: "Demo trading and backtesting for XAUUSD and BTC with a monthly trade review." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

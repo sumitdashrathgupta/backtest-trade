@@ -25,9 +25,9 @@ export const Route = createFileRoute("/auth")({
   },
   head: () => ({
     meta: [
-      { title: "Sign in — Aurum Terminal" },
-      { name: "description", content: "Sign in to your Aurum Terminal demo trading and backtesting account." },
-      { property: "og:title", content: "Sign in — Aurum Terminal" },
+      { title: "Sign in — TradeScope" },
+      { name: "description", content: "Sign in to your TradeScope demo trading and backtesting account." },
+      { property: "og:title", content: "Sign in — TradeScope" },
       { property: "og:description", content: "Sign in to your demo trading and backtesting account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

@@ -11,9 +11,9 @@ export const Route = createFileRoute("/reset-password")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Reset password — Aurum Terminal" },
-      { name: "description", content: "Choose a new password for your Aurum Terminal account." },
-      { property: "og:title", content: "Reset password — Aurum Terminal" },
+      { title: "Reset password — TradeScope" },
+      { name: "description", content: "Choose a new password for your TradeScope account." },
+      { property: "og:title", content: "Reset password — TradeScope" },
       { property: "og:description", content: "Choose a new password for your account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

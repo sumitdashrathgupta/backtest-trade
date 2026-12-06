@@ -70,12 +70,12 @@ export const Route = createFileRoute("/session-check")({
   },
   head: () => ({
     meta: [
-      { title: "Backtest — Aurum Terminal" },
+      { title: "Session preview — TradeScope" },
       {
         name: "description",
         content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",
       },
-      { property: "og:title", content: "Backtest — Aurum Terminal" },
+      { property: "og:title", content: "Session preview — TradeScope" },
       {
         property: "og:description",
         content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",

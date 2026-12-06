@@ -17,13 +17,13 @@ import { AccountDialog } from "./AccountDialog";
 
 export function Logo() {
   return (
-    <Link to="/" aria-label="Aurum Terminal home" className="flex shrink-0 items-center gap-2.5">
+    <Link to="/" aria-label="TradeScope home" className="flex shrink-0 items-center gap-2.5">
       <svg viewBox="0 0 36 36" aria-hidden="true" className="h-9 w-9 text-primary" fill="none">
         <path d="M18 2 33 10.5v15L18 34 3 25.5v-15Z" className="fill-primary/10" stroke="currentColor" strokeWidth="1.5" />
         <path d="M11 19v8m7-17v15m7-19v15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         <path d="M8.5 20h5v4h-5zm7-6h5v7h-5zm7-4h5v7h-5z" fill="currentColor" />
       </svg>
-      <span className="font-display text-lg font-semibold">Aurum<span className="text-primary">.</span><span className="font-normal text-muted-foreground">Terminal</span></span>
+      <span className="font-display text-lg font-semibold">Trade<span className="text-primary">Scope</span></span>
     </Link>
   );
 }

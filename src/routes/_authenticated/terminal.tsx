@@ -37,9 +37,9 @@ export const Route = createFileRoute("/_authenticated/terminal")({
   },
   head: () => ({
     meta: [
-      { title: "Demo terminal — Aurum Terminal" },
+      { title: "Demo terminal — TradeScope" },
       { name: "description", content: "Trade XAUUSD and BTC on a demo account with live prices." },
-      { property: "og:title", content: "Demo terminal — Aurum Terminal" },
+      { property: "og:title", content: "Demo terminal — TradeScope" },
       { property: "og:description", content: "Trade XAUUSD and BTC on a demo account with live prices." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

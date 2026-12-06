@@ -71,12 +71,12 @@ export const Route = createFileRoute("/_authenticated/backtest")({
   },
   head: () => ({
     meta: [
-      { title: "Backtest — Aurum Terminal" },
+      { title: "Backtest — TradeScope" },
       {
         name: "description",
         content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",
       },
-      { property: "og:title", content: "Backtest — Aurum Terminal" },
+      { property: "og:title", content: "Backtest — TradeScope" },
       {
         property: "og:description",
         content: "Replay past XAUUSD and BTC charts candle by candle and practise your strategy.",

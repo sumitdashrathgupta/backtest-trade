@@ -36,9 +36,9 @@ export const Route = createFileRoute("/_authenticated/review")({
   },
   head: () => ({
     meta: [
-      { title: "Monthly review — Aurum Terminal" },
+      { title: "Monthly review — TradeScope" },
       { name: "description", content: "Review every demo and backtest trade by month: P&L, win rate, daily calendar and journal." },
-      { property: "og:title", content: "Monthly review — Aurum Terminal" },
+      { property: "og:title", content: "Monthly review — TradeScope" },
       { property: "og:description", content: "Review every demo and backtest trade by month: P&L, win rate, daily calendar and journal." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Aurum Terminal — Demo trading & backtesting for Gold and Bitcoin" },
+      { title: "TradeScope — Demo trading & backtesting for Gold and Bitcoin" },
       { name: "description", content: "Practise XAUUSD and BTC with live prices, replay past charts candle by candle, and review every trade month by month." },
-      { property: "og:title", content: "Aurum Terminal — Demo trading & backtesting for Gold and Bitcoin" },
+      { property: "og:title", content: "TradeScope — Demo trading & backtesting for Gold and Bitcoin" },
       { property: "og:description", content: "Practise XAUUSD and BTC with live prices, replay past charts, and review every trade month by month." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -98,7 +98,7 @@ function Landing() {
 
       <footer className="border-t">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-6 py-6 text-xs text-muted-foreground">
-          <span>Aurum Terminal — for practice and education only.</span>
+          <span>TradeScope — for practice and education only.</span>
           <span>Gold prices track spot gold via a 24/7 live feed.</span>
         </div>
       </footer>

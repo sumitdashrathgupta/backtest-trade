@@ -1,7 +1,7 @@
 # Roadmap
 
 - [x] Refresh the trading logo and terminal colors
-- [ ] Replace Aurum.Terminal name (waiting for the user's new name)
+- [x] Replace Aurum.Terminal name with TradeScope
 
 - [x] India evening replay session selector and IST clock, 8:00 PM–11:00 PM
 
