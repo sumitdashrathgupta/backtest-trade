@@ -61,6 +61,7 @@ import {
   uploadTradeScreenshot,
 } from "@/lib/trades-api";
 import { cn } from "@/lib/utils";
+import { positionChartLines } from "@/lib/chart-trade-lines";
 
 export const Route = createFileRoute("/_authenticated/backtest")({
   loader: async ({ context }) => {
@@ -529,14 +530,7 @@ function Backtest() {
     () =>
       positions
         .flatMap((p) => {
-          const out: ChartLine[] = [
-            { price: p.entryPrice, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` },
-          ];
-          if (p.stopLoss != null)
-            out.push({ price: p.stopLoss, kind: "sl", title: "SL", positionId: p.id });
-          if (p.takeProfit != null)
-            out.push({ price: p.takeProfit, kind: "tp", title: "TP", positionId: p.id });
-          return out;
+          return positionChartLines(p);
         })
         .concat(ticket.previewLines),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -558,6 +552,20 @@ function Backtest() {
       return t == null ? [] : [{ ...m, time: t }];
     });
   }, [positions, closed, visible]);
+
+  const onLineRemove = (line: ChartLine) => {
+    if (line.preview) {
+      if (line.kind === "sl") ticket.setSl("");
+      if (line.kind === "tp") ticket.setTp("");
+      return;
+    }
+    if (!line.positionId) return;
+    if (line.kind === "buy" || line.kind === "sell") return closePosition(line.positionId);
+    const next = positions.map((p) => p.id === line.positionId
+      ? { ...p, ...(line.kind === "sl" ? { stopLoss: null } : { takeProfit: null }) } : p);
+    state.current.positions = next;
+    setPositions(next);
+  };
 
   const positionViews: PositionView[] = positions.map((p) => ({
     id: p.id,
@@ -675,6 +683,8 @@ function Backtest() {
               pick={ticket.pick}
               onPick={ticket.onPick}
               onLineDrag={onLineDrag}
+              onLineRemove={onLineRemove}
+              currentPrice={price}
               captureRef={captureRef}
             />
           ) : (

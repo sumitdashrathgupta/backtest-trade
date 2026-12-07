@@ -11,6 +11,8 @@ import type {
 import { DrawingLayer } from "@/components/trading/DrawingLayer";
 import { DrawingToolbar } from "@/components/trading/DrawingToolbar";
 import { SessionHighlight } from "@/components/trading/SessionHighlight";
+import { TradeLineLabels } from "@/components/trading/TradeLineLabels";
+import type { ChartLine } from "@/lib/chart-trade-lines";
 import { toast } from "sonner";
 import { Maximize, Minimize } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,15 +31,7 @@ import {
 import { hitDrawing, logicalAtTime, moveDrawing, timeAtLogical } from "@/lib/drawing-geometry";
 import { cn } from "@/lib/utils";
 
-export interface ChartLine {
-  price: number;
-  kind: "buy" | "sell" | "sl" | "tp";
-  title: string;
-  /** Open position this level belongs to. SL/TP lines with an id (or preview lines) can be dragged. */
-  positionId?: string;
-  /** Not-yet-placed order level (drawn dotted). */
-  preview?: boolean;
-}
+export type { ChartLine } from "@/lib/chart-trade-lines";
 
 export interface ChartMarker {
   time: number;
@@ -63,6 +57,8 @@ interface Props {
   pick?: "sl" | "tp" | null;
   onPick?: (price: number) => void;
   onLineDrag?: (line: ChartLine, price: number) => void;
+  onLineRemove?: (line: ChartLine) => void;
+  currentPrice?: number | null;
   captureRef?: MutableRefObject<(() => Promise<Blob | null>) | null>;
   /** Replay countdown uses this step interval instead of the wall-clock candle close. */
   replayIntervalMs?: number;
@@ -109,6 +105,8 @@ export function PriceChart({
   pick = null,
   onPick,
   onLineDrag,
+  onLineRemove,
+  currentPrice,
   captureRef,
   replayIntervalMs,
   playing = false,
@@ -383,13 +381,9 @@ export function PriceChart({
           price: l.price,
           color: l.kind === "buy" || l.kind === "tp" ? c.buy : c.sell,
           lineWidth: 1,
-          lineStyle: l.preview
-            ? lw.LineStyle.Dotted
-            : l.kind === "sl" || l.kind === "tp"
-              ? lw.LineStyle.Dashed
-              : lw.LineStyle.Solid,
+          lineStyle: l.preview ? lw.LineStyle.Dotted : lw.LineStyle.Solid,
           axisLabelVisible: true,
-          title: l.title,
+          title: "",
         }),
       }));
     }
@@ -680,6 +674,7 @@ export function PriceChart({
           if (p != null) {
             drag.price = round(p);
             drag.pl.applyOptions({ price: drag.price });
+            redrawRef.current();
           }
           return;
         }
@@ -991,6 +986,28 @@ export function PriceChart({
         version={overlayVersion}
         svgRef={svgRef}
       />
+      {ready && <TradeLineLabels
+        lines={lines.map((line) => {
+          const drag = dragRef.current;
+          return drag?.type === "line" && drag.line.positionId === line.positionId && drag.line.kind === line.kind && drag.line.preview === line.preview
+            ? { ...line, price: drag.price } : line;
+        })}
+        series={seriesRef.current}
+        currentPrice={currentPrice ?? lastBar?.close ?? null}
+        width={elRef.current?.clientWidth ?? 0}
+        height={chartHeight}
+        axisWidth={chartRef.current?.priceScale("right").width() ?? 75}
+        onRemove={onLineRemove}
+        onDrag={(line, event) => {
+          if (event.button !== 0 || !onLineDrag) return;
+          const target = posLinesRef.current.find((item) => item.line.positionId === line.positionId && item.line.kind === line.kind && item.line.preview === line.preview);
+          if (!target) return;
+          event.preventDefault();
+          event.stopPropagation();
+          dragRef.current = { type: "line", line: target.line, pl: target.pl, price: target.line.price };
+          chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+        }}
+      />}
       <DrawingToolbar
         tool={tool}
         onTool={(t) => {

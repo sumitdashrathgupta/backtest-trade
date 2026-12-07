@@ -13,6 +13,7 @@ import { useLivePrices } from "@/hooks/use-live-prices";
 import { INSTRUMENTS, formatMoney, type Symbol, type Timeframe } from "@/lib/instruments";
 import { fetchCandles, subscribeCandles, type Candle } from "@/lib/market";
 import { calcPnl, checkExit, levelError, type CloseReason } from "@/lib/trading";
+import { positionChartLines } from "@/lib/chart-trade-lines";
 import {
   addTradeScreenshots,
   closeTrade,
@@ -193,10 +194,7 @@ function Terminal() {
       positions
         .filter((p) => p.symbol === symbol)
         .flatMap((p) => {
-          const out: ChartLine[] = [{ price: p.entry_price, kind: p.side, title: `${p.side.toUpperCase()} ${p.lots}` }];
-          if (p.stop_loss != null) out.push({ price: p.stop_loss, kind: "sl", title: "SL", positionId: p.id });
-          if (p.take_profit != null) out.push({ price: p.take_profit, kind: "tp", title: "TP", positionId: p.id });
-          return out;
+          return positionChartLines({ ...p, entryPrice: p.entry_price, stopLoss: p.stop_loss, takeProfit: p.take_profit });
         })
         .concat(ticket.previewLines),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -233,6 +231,31 @@ function Terminal() {
     exit_time: t.exit_time,
   }));
 
+  const onLineRemove = async (line: ChartLine) => {
+    if (line.preview) {
+      if (line.kind === "sl") ticket.setSl("");
+      if (line.kind === "tp") ticket.setTp("");
+      return;
+    }
+    const p = positions.find((x) => x.id === line.positionId);
+    if (!p) return;
+    if (line.kind === "buy" || line.kind === "sell") {
+      const px = prices[p.symbol];
+      if (px != null) await doClose(p, px, "manual");
+      return;
+    }
+    try {
+      await updateTradeLevels(p.id, {
+        stop_loss: line.kind === "sl" ? null : p.stop_loss,
+        take_profit: line.kind === "tp" ? null : p.take_profit,
+      });
+      await qc.invalidateQueries({ queryKey: ["trades", "open-demo"] });
+      toast.success(`${line.kind === "sl" ? "Stop loss" : "Take profit"} removed`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not remove level");
+    }
+  };
+
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col">
       <SymbolBar
@@ -259,6 +282,8 @@ function Terminal() {
             pick={ticket.pick}
             onPick={ticket.onPick}
             onLineDrag={onLineDrag}
+            onLineRemove={(line) => void onLineRemove(line)}
+            currentPrice={prices[symbol]}
             captureRef={captureRef}
           />
           {candles.length === 0 && (

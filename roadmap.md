@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Match chart SL/TP trade badges to the reference, including lots, USD P&L, dragging and remove controls
+
 - [x] Add a confirmed account reset clearing demo and backtest history while preserving login
 
 - [x] Add chart full-screen and exit controls in demo and backtest
