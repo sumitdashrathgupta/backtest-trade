@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- Account reset uses authenticated, user-scoped trade deletion under existing RLS, preserves the profile and drawings, and reloads the terminal to discard unsaved replay state.
 - Chart full screen lives in the shared PriceChart wrapper and falls back to a viewport overlay when browser full screen is unavailable, so both trading modes preserve their chart state.
 - Session chart shading is a pointer-transparent presentation overlay projected through the chart time scale; it reuses session windows and never changes replay or trading rules.
 - India replay session windows and entry/reveal boundaries live in browser-safe pure functions in `src/lib/trading-session.ts` with tests, so timezone conversion never depends on the browser locale.

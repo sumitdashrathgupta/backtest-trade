@@ -18,7 +18,11 @@ export const profileQuery = () =>
     queryKey: ["profile"],
     queryFn: async () => {
       const id = await requireUserId();
-      const { data, error } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
       if (error) throw error;
       if (data) return data;
       // Fallback for accounts created before profiles existed.
@@ -39,6 +43,32 @@ export async function updateProfile(patch: { display_name?: string; starting_bal
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) throw error;
+}
+
+/** Reset only the authenticated user's selected trading history; preserve their profile. */
+export async function resetTradingAccount(scope: "demo" | "all", confirmation: string) {
+  if (confirmation !== "RESET") throw new Error("Type RESET to confirm");
+  if (scope !== "demo" && scope !== "all") throw new Error("Choose what to reset");
+  const id = await requireUserId();
+  let request = supabase.from("trades").delete().eq("user_id", id);
+  if (scope === "demo") request = request.eq("mode", "demo");
+  const { data, error } = await request.select("screenshots");
+  if (error) throw error;
+  const paths = [...new Set((data ?? []).flatMap((row) => row.screenshots ?? []))].filter((path) =>
+    path.startsWith(`${id}/`),
+  );
+  let screenshotCleanupFailed = false;
+  for (let offset = 0; offset < paths.length; offset += 100) {
+    try {
+      const result = await supabase.storage
+        .from("trade-screenshots")
+        .remove(paths.slice(offset, offset + 100));
+      if (result.error) screenshotCleanupFailed = true;
+    } catch {
+      screenshotCleanupFailed = true;
+    }
+  }
+  return { screenshotCleanupFailed };
 }
 
 export const demoRealizedQuery = () =>
@@ -176,11 +206,17 @@ export async function updateTradeTags(id: string, tags: string[]) {
 const SHOTS = "trade-screenshots";
 
 /** Uploads a chart image for a trade and returns its storage path. */
-export async function uploadTradeScreenshot(tradeId: string, label: string, file: Blob): Promise<string> {
+export async function uploadTradeScreenshot(
+  tradeId: string,
+  label: string,
+  file: Blob,
+): Promise<string> {
   const uid = await requireUserId();
   const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
   const path = `${uid}/${tradeId}-${label}-${Date.now()}.${ext}`;
-  const { error } = await supabase.storage.from(SHOTS).upload(path, file, { contentType: file.type || "image/jpeg" });
+  const { error } = await supabase.storage
+    .from(SHOTS)
+    .upload(path, file, { contentType: file.type || "image/jpeg" });
   if (error) throw error;
   return path;
 }
