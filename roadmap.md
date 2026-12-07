@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Add a confirmed account reset to start trading fresh while preserving login
+- [x] Add a confirmed account reset clearing demo and backtest history while preserving login
 
 - [x] Add chart full-screen and exit controls in demo and backtest
 - [x] Refresh the trading logo and terminal colors

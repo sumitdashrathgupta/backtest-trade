@@ -13,13 +13,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { profileQuery, resetTradingAccount, updateProfile } from "@/lib/trades-api";
 import { formatMoney } from "@/lib/instruments";
 
@@ -36,7 +29,6 @@ export function AccountDialog({
   const [balance, setBalance] = useState("");
   const [saving, setSaving] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
-  const [resetScope, setResetScope] = useState<"demo" | "all" | "">("");
   const [confirmation, setConfirmation] = useState("");
   const [resetting, setResetting] = useState(false);
 
@@ -71,11 +63,11 @@ export function AccountDialog({
   };
 
   const reset = async () => {
-    if (!resetScope || confirmation !== "RESET" || resetting) return;
+    if (confirmation !== "RESET" || resetting) return;
     setResetting(true);
     try {
       await qc.cancelQueries();
-      const result = await resetTradingAccount(resetScope, confirmation);
+      const result = await resetTradingAccount("all", confirmation);
       if (result.screenshotCleanupFailed) {
         window.alert("Account reset. Some old screenshot files could not be removed.");
       }
@@ -124,7 +116,6 @@ export function AccountDialog({
             <Button
               variant="outline"
               onClick={() => {
-                setResetScope("");
                 setConfirmation("");
                 onOpenChange(false);
                 setResetOpen(true);
@@ -168,34 +159,13 @@ export function AccountDialog({
                 {formatMoney(Number(profile?.starting_balance ?? 10000))}
               </span>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="reset-scope">History to clear</Label>
-              <Select
-                value={resetScope}
-                onValueChange={(value) => {
-                  if (value === "demo" || value === "all") setResetScope(value);
-                }}
-                disabled={resetting}
-              >
-                <SelectTrigger id="reset-scope">
-                  <SelectValue placeholder="Choose history" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="demo">Demo trades only</SelectItem>
-                  <SelectItem value="all">Demo and backtest trades</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex gap-2 text-sm text-destructive">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                All open and closed demo and backtest trades, their notes, tags, and screenshots
+                will be deleted. Monthly review will be empty.
+              </p>
             </div>
-            {resetScope && (
-              <div className="flex gap-2 text-sm text-destructive">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <p>
-                  {resetScope === "demo"
-                    ? "All open and closed demo trades, their notes, tags, and screenshots will be deleted. Backtest history stays."
-                    : "All demo and backtest trades, their notes, tags, and screenshots will be deleted. Monthly review will be empty."}
-                </p>
-              </div>
-            )}
             <p className="text-sm text-muted-foreground">
               Your login, display name, starting balance, and saved chart drawings stay unchanged.
               Any unsaved replay session will end.
@@ -224,7 +194,7 @@ export function AccountDialog({
             </Button>
             <Button
               variant="destructive"
-              disabled={resetting || !resetScope || confirmation !== "RESET"}
+              disabled={resetting || confirmation !== "RESET"}
               onClick={reset}
             >
               <RotateCcw />
