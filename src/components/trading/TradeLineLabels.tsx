@@ -13,7 +13,7 @@ export function TradeLineLabels({ lines, series, currentPrice, width, height, ax
   height: number;
   axisWidth: number;
   onDrag: (line: ChartLine, event: PointerEvent<HTMLDivElement>) => void;
-  onRemove?: (line: ChartLine) => void;
+  onRemove?: ((line: ChartLine) => void) | undefined;
 }) {
   const labelWidth = width < 500 ? 218 : 238;
   const left = Math.max(52, width - axisWidth - labelWidth - 18);
